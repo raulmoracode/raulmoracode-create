@@ -2,23 +2,46 @@
 
 > Read this file before touching anything. It describes what this repo is, how its
 > pieces connect, and the rules you must not break.
-> Note: `src/config/agents.ts` (`agentsMd()`) is something ELSE: the template for the
-> `AGENTS.md` generated **inside scaffolded projects**. Do not confuse them.
+> Note: the generated project's `AGENTS.md` template lives in `src/config/docs.ts`
+> (`agentsNotice()`); it is only a short template notice. Do not confuse it with
+> this contributor guide.
 
 ## 1. What this repo is
 
 CLI published as `@raulmoracode/create` on npmjs (`https://registry.npmjs.org`).
-It exposes a single binary: `raulmoracode-create` (`./dist/index.js`).
+It exposes a single binary, `raulmoracode-create` (`./dist/index.js`), and is
+**creation-only** (`src/cli/args.ts` accepts `--verbose`, `-h`/`--help` and
+`-V`/`--version`; all other arguments are ignored).
 
-What it does: asks for framework (React+Vite / Next.js) → name → GitHub URL,
-scaffolds with the official generator (`create-vite` / `create-next-app`), applies ~20
-configuration steps, installs dependencies with pnpm, initializes Git on `main`, creates the
-`chore: initial project setup` commit and pushes it (`push -u origin main`, never `--force`).
+What it does: asks for framework (React + Vite / Next.js) → project name →
+optional GitHub repository URL → extras (`shadcn`, Raulmoracode registry,
+Raulmoracode theme; cascade theme → registry → shadcn) → license → license
+holder (unless `None`), scaffolds with the official generator
+(`create-vite@9.2.1` / `create-next-app@16.3.6`), writes a fixed baseline (Tailwind
+CSS v4, Biome, Vitest + Testing Library + jsdom, Playwright, Husky + Commitlint,
+OpenCode config, `.env.example`, `.editorconfig`, English docs, `CHANGELOG.md`,
+CI workflow, license), installs dependencies with pnpm, writes
+`pnpm-workspace.yaml`, formats with Biome, initializes Git on `main`, runs
+`pnpm exec husky`, and — only when a GitHub URL was given — adds `origin`,
+creates `chore: initial project setup`, checks for divergent remote commits and
+pushes with `git push -u origin main` (never `--force`). It finishes with a
+summary, two confirmations (VS Code / OpenCode; both asked before either opens),
+then best-effort opening in a new VS Code window and a new terminal running
+OpenCode.
 
-- Language: strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `module/moduleResolution: NodeNext` → internal imports carry the `.js` extension).
-- Package manager: **pnpm 12.6.0** (`packageManager` in `package.json`). Engines: **Node >= 24** (`.nvmrc` = `24`).
-- Minimal own stack: only `@clack/prompts` as a dependency; `biome`, `typescript`, `vitest`, `@types/node` as devDeps. **Do not add CLI dependencies without a real reason.**
-- Versions are **always exact, no `^` or `~`**, both here and in generated projects.
+- Language: strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `module` /
+  `moduleResolution` `NodeNext` → internal imports carry the `.js` extension).
+- Package manager: **pnpm 12.6.0** (`packageManager` in `package.json`).
+  Engines: **Node >= 24** (`.nvmrc` = `24`).
+- Current `package.json` version: **1.5.1** (the next release is **2.0.0**;
+  releases are handled in a separate release PR).
+- Minimal own stack: only `@clack/prompts` as a dependency; `@biomejs/biome`,
+  `typescript`, `vitest`, `@types/node` as devDependencies. **Do not add CLI
+  dependencies without a real reason.**
+- Versions of this repo's own dependencies are **always exact, no `^` or `~`**.
+  Generated projects are different: see §6 for the no-version-anchors rule.
+- **All CLI messages and generated documentation are in English permanently**
+  (prompts, errors, warnings, summary, help, generated files).
 
 ## 2. Commands (use pnpm exclusively, never npm/yarn)
 
@@ -31,450 +54,489 @@ pnpm lint       # biome lint .
 pnpm test       # vitest run        (node environment, tests/**/*.test.ts; E2E skipped by default)
 ```
 
-Plain `pnpm test` runs the offline tests only; it skips the opt-in suites
-(`tests/e2e.test.ts`, `tests/upgrade-e2e.test.ts`) unless `E2E_FRAMEWORK` is
-`vite` or `next`. E2E per framework (requires Node 24 and network):
+Plain `pnpm test` runs the offline suite only; it skips `tests/e2e.test.ts`
+unless `E2E_FRAMEWORK` is `vite` or `next`. E2E per framework (requires Node 24
+and network; git identity is configured inside the test):
 
 ```bash
-E2E_FRAMEWORK=vite pnpm test --run tests/e2e.test.ts tests/upgrade-e2e.test.ts
-E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts tests/upgrade-e2e.test.ts
+E2E_FRAMEWORK=vite pnpm test --run tests/e2e.test.ts
+E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 ```
 
-A scheduled E2E (`.github/workflows/e2e-scheduled.yml`, Mondays 06:00 UTC + manual
-`gh workflow run e2e-scheduled.yml`) runs both frameworks to catch breakage that
-needs no commit here (transitive deps, `registry.raulmoracode.com`, GitHub/npm). It only
-observes: it never updates pins or the lockfile. Failures notify by email; GitHub disables
-scheduled workflows after 60 days without repo activity (re-enable them in the Actions tab).
+Repository workflows:
+
+- `.github/workflows/ci.yml` on `main` pushes and pull requests: `validate`
+  (`install --frozen-lockfile`, `check`, `lint`, `test`, `build`) plus one E2E
+  job per framework (`e2e-vite`, `e2e-next`) running
+  `pnpm test --run tests/e2e.test.ts` with `E2E_FRAMEWORK`.
+- `.github/workflows/e2e-scheduled.yml` every Monday at 06:00 UTC and on manual
+  `gh workflow run e2e-scheduled.yml`: both frameworks in a matrix
+  (`fail-fast: false`), observe-only (never updates pins or the lockfile; no
+  secrets). Failures notify by email; GitHub disables scheduled workflows after
+  60 days without repository activity (re-enable them in the Actions tab).
+- `.github/workflows/publish.yml` on pushed `v*` tags; see §9.
 
 ## 3. Layered architecture (separation rule — DO NOT break it)
 
 ```text
 src/
-├── index.ts            # entry point, only shebang + run({verbose}) + catch
-├── cli/                # orchestration and Clack output (run.ts, output.ts)
-├── prompts/            # ALL user interaction lives here (Clack)
-├── generators/         # steps that modify the generated project
-├── frameworks/         # Vite vs Next differences (same ProjectFramework interface)
-├── git/                # Git operations ONLY (arg builders + thin wrappers)
-├── github/             # `gh` CLI wrappers ONLY (arg builders + thin wrappers)
-├── doctor/             # PURE diagnostics: facts in, diagnostics out (`checks.ts`)
-├── upgrade/            # pure contract modules (types, manifest, managed-files, notes, package-json,
-│                       # plan, pr-body, report, version, template-snapshot, migrations/index)
-│                       # + orchestration (state, preflight, apply, migrations/*) via utils/* only
-├── config/             # PURE templates: functions returning strings, no I/O
+├── index.ts            # entry point: shebang + parseArgs/help/version + run({verbose}) + catch
+├── cli/                # args.ts (flags, VERSION, help), output.ts (Clack output), run.ts (orchestrator)
+├── prompts/            # ALL user interaction lives here (Clack): framework, project, github,
+│                       # extras, license, open, cancel
+├── frameworks/         # Vite vs Next differences behind ProjectFramework (types/index/vite/next)
+├── generators/         # steps that modify the generated project (configure-*, create-project)
+├── git/                # Git operations ONLY (arg builders + thin wrappers: init, commit, remote, push)
+├── config/             # PURE templates and constants: functions returning strings, no I/O
+│                       # (biome, changelog, ci, commitlint, components, docs, editorconfig,
+│                       # env-example, error-pages, extras, gitignore, husky, license,
+│                       # open-editors, opencode, playwright, tailwind, testing, workspace)
 └── utils/
     ├── exec.ts         # ONLY external-process execution path (spawn)
-    ├── filesystem.ts   # ALL file I/O (read/write/mkdir/chmod/JSONC)
-    └── validation.ts   # name, URL, framework, Node version validation
+    ├── filesystem.ts   # ONLY file I/O (read/write/mkdir/chmod/rm/JSONC)
+    └── validation.ts   # project name, GitHub URL, framework, license holder, Node version
 ```
 
 Rules:
 
-- **Clack only in `cli/` and `prompts/`**. No other module imports `@clack/prompts`.
-- **`config/` performs no I/O**: it only exports pure functions (`biomeConfig()`, `huskyPreCommit()`,
-  `commitlintConfig()`, …). If a template needs data, pass it as a parameter.
-- **`upgrade/` is framework agnostic and splits into pure CONTRACT modules and effectful
-  ORCHESTRATION**: the contract (`manifest.ts`, `managed-files.ts`, `notes.ts`, `version.ts`,
-  `package-json.ts`, `plan.ts`, `report.ts`, `pr-body.ts`, `template-snapshot.ts`,
-  `migrations/index.ts`) only reads and writes strings and objects — no I/O, no processes, no
-  Clack. The orchestration (`state.ts` reads the project, `preflight.ts` checks it, `apply.ts`
-  writes it and spawns `pnpm`, `migrations/*` patch files) legitimately touches the disk and
-  spawns processes, but **exclusively through `utils/filesystem.ts` and `utils/exec.ts`** — never
-  `node:fs`/`child_process` directly, never Clack. `tests/layer-invariants.test.ts` pins the exact
-  module split (`PURE_UPGRADE_MODULES` vs `EFFECTFUL_UPGRADE_MODULES`). `upgrade/` never imports
-  `cli/` or `prompts/`; the reverse is fine.
-- **`github/` wraps the `gh` CLI, `git/` wraps `git`**: neither one knows about the other
-  (no `gh` call inside `git/`, no `git` call inside `github/`), and Husky/Commitlint logic stays
-  out of both.
-- **All file I/O goes through `utils/filesystem.ts`** (`writeTextFile` creates parents,
-  `makeExecutable` = `chmod 0o755`, `parseJsonc` for tsconfigs with comments).
-  Do not use `node:fs` directly in generators/frameworks/config.
-- **All external processes go through `utils/exec.ts`** (`exec(cmd, args[], {cwd, verbose, env})`).
-  Always an **args array, never string interpolation**. Do not use `child_process` directly.
-  `exec` resolves `.cmd` on win32. `ExecError` carries `command/args/code/signal/stdout/stderr/spawnError`.
-- **`git/` contains no Husky or Commitlint logic** (git only). Husky activation
-  (`pnpm exec husky` after `git init`) is orchestrated from `cli/run.ts`, not from `git/`.
-- **`github/` contains only `gh` wrappers** (arg builders + thin wrappers, exactly like
-  `git/`): no Clack, no markdown generation, no business logic. It owns `GhAuthError`
-  (defined there, not imported from `cli/run.ts`, so `github/` stays CLI-free) and always
-  runs `gh` through `utils/exec.ts` with an args array.
-- **Upgrade pull request bodies are generated purely from `UpgradeReport`**
-  (`upgrade/pr-body.ts`: `upgradePrBody`/`upgradePrTitle`/`unifiedDiff`/`truncateForGithub`)
-  and are therefore **in English** — the reader is a reviewer of a GitHub PR, not the CLI
-  user. The CLI messages around the upgrade stay in Spanish. Never add I/O to
-  `upgrade/pr-body.ts`.
-- **CLI messages are in Spanish** (preflights, prompts, errors). Keep the language.
+- **Clack only in `cli/` and `prompts/`**. No other module imports
+  `@clack/prompts`.
+- **`config/` performs no I/O**: it only exports pure functions and constants
+  (`biomeConfig()`, `huskyPreCommit()`, `componentsJson()`, `licenseFileContent()`,
+  …). Template functions return strings ending in exactly one `\n` with LF line
+  endings. If a template needs data, pass it as a parameter.
+- **`generators/` writes files and runs processes**, exclusively through
+  `utils/filesystem.ts` and `utils/exec.ts`. No generator imports `node:fs` or
+  `node:child_process`.
+- **`frameworks/` encapsulates all Vite/Next differences** behind the
+  `ProjectFramework` interface (`types.ts`): `createProject`, `scripts`,
+  `removedDependencyPatterns`, `componentsJsonOptions`,
+  `tailwindDevDependencies`, `configureTailwind`, `configureStarter`.
+  `run.ts` never branches on `framework.id` to pick framework behavior; it calls
+  the polymorphic methods.
+- **`git/` wraps git only**: pure arg builders (`initArgs`, `branchArgs`,
+  `addArgs`, `commitArgs`, `pushArgs`, `fetchArgs`, `revParseArgs`,
+  `mergeBaseIsAncestorArgs`, `remoteAddArgs`, `remoteGetUrlArgs`,
+  `lsRemoteArgs`) plus thin wrappers. It contains no Husky or Commitlint logic.
+  Husky activation (`pnpm exec husky`) is orchestrated from `cli/run.ts` after
+  `git init`.
+- **All file I/O goes through `utils/filesystem.ts`**: it is the only module that
+  imports `node:fs`. `writeTextFile` creates parent directories, `makeExecutable`
+  does `chmod 0o755`, `parseJsonc` handles tsconfigs with comments, `removeEmptyDir`
+  only removes an empty directory, `removeIfExists` is recursive/forced.
+- **All external processes go through `utils/exec.ts`**: it is the only module
+  that imports `node:child_process`. Always pass an **args array**, never string
+  interpolation. `exec` resolves `.cmd` on win32 (`cmd` → `cmd.exe`, `wt` →
+  `wt.exe`). `ExecError` carries `command`, `args`, `code`, `signal`, `stdout`,
+  `stderr`, `spawnError`.
+- **Open-editor pure logic lives in `config/open-editors.ts`** (argument arrays,
+  shell/AppleScript quoting, terminal candidates per platform); the effectful
+  wrappers `openInVsCode` / `openInOpencode` live in
+  `generators/configure-open-editors.ts` and return `null` or an English warning
+  string.
+- **No GitHub CLI layer and no token-based preflight**: generated projects have
+  no `.npmrc` and no private dependencies. GitHub is optional and handled with
+  plain `git` only (`git ls-remote`, `git remote add`, `git fetch`,
+  `git push -u origin main`).
+- **All CLI messages and generated docs are English**. Do not reintroduce
+  Spanish CLI strings or messages.
+- `tests/layer-invariants.test.ts` enforces the static import rules above: Clack
+  only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`,
+  `child_process` only in `utils/exec.ts`, `config/` does no I/O and never
+  imports `utils/filesystem`/`utils/exec`, and `git/` never imports
+  `config/husky` or `config/commitlint`.
 
 ## 4. Execution flow (`src/cli/run.ts` — the orchestrator, read it first)
 
-`run()` = `intro` → `preflightChecks` → 4 prompts (framework → tech preset multiselect → name → URL) → `checkDestination` + `checkRemoteAccess` →
-Clack `tasks([...])` block (each task records its title in `failedStep` first) →
-`showSummary` → `promptOpenInVscode` → `showFarewell`.
-Any error → cleanup via `shouldRemoveProjectDir(failedStep)` (removes `./<name>` only when
-everything in it was created by this run; never on push failure — the project is complete
-locally — and restores a reused empty dir on pre-task failures) + actionable hint
-(retry vs manual `git push`) → `log.error` + `process.exit(1)` (130 on SIGINT/SIGTERM).
+`run({ verbose })` = Clack `intro` → preflights → prompts → destination check →
+optional remote access check → Clack `tasks([...])` block → `showSummary` → two
+open confirmations → best-effort openings → `showFarewell`.
 
-**Preflights (in order):** Node >= 24 → `pnpm --version` (exists + major must equal
-`REQUIRED_PNPM_MAJOR`, derived from `PNPM_VERSION` in `generators/configure-project.ts`, checked
-with pure `satisfiesPnpmVersion()` on the same stdout, no second spawn) → `git --version` →
-git identity (`user.name` + `user.email`). There is no token-based preflight:
-generated projects contain no `.npmrc` and no private dependencies. User-facing
-failures → `PreflightError`.
+**Preflights (in order):** Node >= 24 (`satisfiesNodeVersion(process.version, 24)`)
+→ `pnpm --version` (only existence; **there is no pnpm major gate**, any pnpm
+version is accepted) → `git --version` → Git identity (`git config --get
+user.name` and `user.email`, both non-empty). Missing/unparsable failures throw
+`PreflightError` with actionable English instructions. There is no token/GitHub
+CLI check.
 
-**Exact order inside `tasks` (do not change without reason):**
+**Prompt order (all English):**
 
-1. `Creating project`: `createProject` (delegates to the framework) → `configureSite` (always,
-   writes `src/config/site.ts`) → `configureTailwind` (only if `selection.tailwind`) →
-   `configureBranding` (always; removes the template's own `<title>`/favicon link and lets
-   `siteHead()`/`nextSiteMetadata()` render the head from `src/config/site.ts`) →
-   `configureShadcn` (only if `selection.shadcn`) → `applyRegistryTheme` (only if `selection.theme`; needs shadcn via the
-   tech cascade; removes the CLI's `src/`-prefixed junk and restores aliases; must run before
-   `patchPackageJson` because the theme overwrites `package.json`) → `configureTanStackQuery` (only if `selection.tanstack-query`) → `configureStarter?.()`
-   (optional, always) → `configureBiome` (only if `selection.biome`) → `configureTesting`
-   (only if `selection.testing`) → `configureVscode` (only if `selection.vscode`) →
-   `configureNode` + `configureEditorconfig` (always) → **`configureGitHooks(selection)`**
-   (only if `selection.husky`; `pre-commit` adapts: `pnpm check` line only with Biome,
-   `pnpm test` only with testing) → `patchPackageJson(..., selection)` (drops
-   `check/format/lint` scripts without Biome, `test` without testing, `prepare` and
-   Husky/Commitlint devDeps without Husky) → `configureReadme(...)` (always, after the
-   patch so the scripts table matches the final `package.json`) → `writeProjectLicense(...)`
-   (always, current year from `run.ts`) → `configureChangelog(...)` (always) →
-   `augmentGitignore` (always) → `configureOpencode` (always, writes `.opencode/opencode.json`) →
-   `configureCi(...)` (always, `.github/workflows/ci.yml`) →
-   `configureDependabot` (always, `.github/dependabot.yml`).
-2. `Installing dependencies`: `installDependencies` (`pnpm install --no-frozen-lockfile` → `pnpm add <runtime>` →
-   `pnpm add -D <dev>`) → `normalizePackageJson` (strips `^`/`~` pnpm may have written) →
-   `formatProject` (only if `selection.biome`, it would fail without the binary: `pnpm exec biome check --write .`) →
-   `refreshPnpmWorkspaceExcludes` → **`configureManifest(...)`** (always, last step: writes
-   `raulmoracode.json` with the sha256 of the managed files **as they are on disk after
-   Biome reformatted them**, so the manifest is part of the initial commit).
-3. `Initializing Git`: `initRepository` (`git init` + `branch -M main`) → **`pnpm exec husky`**
-   (sets `core.hooksPath=.husky/_`; must run AFTER init — the install-time `prepare`
-   runs without `.git` and only warns `.git can't be found`).
-4. `Configuring remote` → `addRemote`. `Creating initial commit` → `createCommit`
-   (`git add .` + `commit -m "chore: initial project setup"` — immutable message, passes Commitlint).
-5. `Pushing to GitHub`: `remoteHasDivergentCommits` → on divergence, error with
-   `REMOTE_CONFLICT_MESSAGE` (never destructive push); otherwise, `push -u origin main`.
+1. `promptFramework()` — React + Vite (`vite`, default) or Next.js (`next`).
+2. `promptProjectName()` — validated with `validateProjectName` (trimmed).
+3. `promptGitHubUrl()` — optional; blank/whitespace returns `""`; otherwise
+   trim, strip trailing `/` and `.git`, validate with `validateGitHubUrl`.
+4. `promptExtras()` — multiselect (`initialValues: []`, `required: false`) over
+   `shadcn`, `Raulmoracode registry`, `Raulmoracode theme`;
+   `resolveExtrasSelection` enforces the cascade and returns English notes that
+   `run.ts` logs with `showInfo`.
+5. `promptLicense()` — select over `MIT` (default), `Apache-2.0`,
+   `BSD-3-Clause`, `GPL-3.0`, `Proprietary` (`UNLICENSED`), `None`.
+6. `promptLicenseHolder()` — only when the license is not `none`; required
+   non-blank text, no default (placeholder `Your name`).
 
-`checkDestination`: if the dir exists and is empty it is reused (via `removeEmptyDir`, which only
-succeeds when empty); if it has content → error, **never delete user work**.
+**Destination (`checkDestination`):** resolves `<cwd>/<name>`. If it exists and
+is empty, `removeEmptyDir` removes it and marks `reusedEmptyDir: true` (the dir
+is restored on a pre-task failure). If it exists and is non-empty, throw
+`PreflightError` — **never delete user content**. If a GitHub URL was provided,
+`checkRemoteAccess` runs `git ls-remote <url>` before any task and turns a
+failure into a `PreflightError`.
 
-## 5. How the pieces connect (example: adding something to the generated project)
+**Tasks (exact titles and order; do not change without reason):**
+
+1. **`Creating project`:** `createProject` (delegates to the framework) →
+   `framework.configureTailwind` → `framework.configureStarter` → if
+   `extras.shadcn`: `configureShadcn` → if `extras.theme`: `applyRegistryTheme`
+   → `configureBiome` → `configureTesting` → `configurePlaywright` →
+   `configureGitHooks` → `configureEditorconfig` + `configureEnvExample` →
+   `configureDocs` → `configureChangelog` → `writeProjectLicense` (current year) →
+   `augmentGitignore` → `configureOpencode` → `configureCi` → `patchPackageJson`.
+2. **`Installing dependencies`:** `installDependencies` (`pnpm install
+   --no-frozen-lockfile`; `pnpm add clsx tailwind-merge` only when shadcn is
+   selected; `pnpm add -D` with the base tools and framework Tailwind dev
+   dependencies, plus `tw-animate-css` only with the theme) →
+   `configureHuskyPrepare` (adds `prepare: "husky"` **after** installation so
+   the binary exists when the lifecycle script later runs).
+3. **`Configuring workspace`:** `configureWorkspace` runs `pnpm list --depth
+   Infinity --json`, collects `name@version` entries with `collectLockedPackages`
+   (fallback `[]` on failure), adds `@raulmoracode/*` only when the registry
+   extra is selected, and writes `pnpm-workspace.yaml` with
+   `minimumReleaseAge: 10080` and sorted, single-quoted
+   `minimumReleaseAgeExclude` entries → `formatProject` runs `pnpm exec biome
+   check --write .`. The workspace file is written **after** installing because
+   the release-age gate would otherwise reject recent packages during install.
+4. **`Initializing Git`:** `initRepository` (`git init`, `git branch -M main`) →
+   `pnpm exec husky` (must run **after** `git init`; it sets
+   `core.hooksPath=.husky/_`).
+5. Optional **`Configuring remote`:** `addRemote` (`git remote add origin <url>`).
+6. **`Creating initial commit`:** `createCommit` (`git add .`, `git commit -m
+   "chore: initial project setup"`).
+7. Optional **`Pushing to GitHub`:** `remoteHasDivergentCommits` fetches
+   `origin`, resolves `origin/main` and `HEAD`, and checks `git merge-base
+   --is-ancestor origin/main HEAD`; if the remote has commits that are not
+   ancestors of `HEAD`, throw `Error(REMOTE_CONFLICT_MESSAGE)`; otherwise `push`
+   (`git push -u origin main`, never `--force`).
+
+**Closing:** `showSummary` prints `Framework`, `License`, `Holder` (only when a
+holder exists), `Local: ./<name>`, `GitHub` (only when provided) and `Extras`
+(labels or `none`). Then `promptOpenInVscode()` and `promptOpenInOpencode()` are
+both asked (Yes default) **before** any opening command runs; `openInVsCode`
+runs `code -n <projectDir>` and `openInOpencode` tries a new terminal window
+running `opencode <projectDir>` (platform candidates in
+`config/open-editors.ts`). Both return an English warning string on failure;
+`showWarning` prints it and creation still succeeds. Finally `showFarewell`
+(`Happy coding!`).
+
+**Errors:** each task sets `failedStep` first. `shouldRemoveProjectDir(failedStep)`
+is `false` for `null` (failure before tasks) and for `"Pushing to GitHub"` (the
+project is complete locally; only push failed), `true` otherwise. Cleanup calls
+`removeIfExists` on the project dir; on a pre-task failure with a reused empty
+dir, `ensureDir` restores it. Prints `log.error` with the message, an actionable
+warning (retry, or manual `git -C "./<name>" push -u origin main` after a push
+failure), then `process.exit(1)`; signal cancellations (`SIGINT`/`SIGTERM`)
+exit `130`.
+
+`src/cli/output.ts` provides the Clack output helpers: `showIntro`, `showInfo`,
+`showError`, `showWarning`, `showSummary`, `showFarewell`. `run.ts` imports Clack
+`intro`/`log`/`tasks` directly (allowed: it is in `cli/`) and uses the helpers
+for summary/warnings/farewell/info.
+
+## 5. How the pieces connect
 
 ```text
-prompt (prompts/*.ts, Clack + validation.ts)
+prompt (prompts/*.ts, Clack + utils/validation.ts)
   → run.ts calls it and gets an already-validated value
-  → tech preset (prompts/tech.ts multiselect → config/tech.ts resolveTechSelection)
-  → framework (frameworks/vite.ts|next.ts implements ProjectFramework)
-  → generator (generators/configure-*.ts, gated by TechSelection in run.ts) requests strings from config/*.ts
-  → writes via filesystem.ts / executes via exec.ts
+  → config/extras.ts resolveExtrasSelection (pure cascade)
+  → framework (frameworks/vite.ts | next.ts implements ProjectFramework)
+  → generator (generators/configure-*.ts) requests strings from config/*.ts
+  → writes via utils/filesystem.ts / executes via utils/exec.ts
 ```
 
-- **Tech selection**: option metadata + `TechSelection` + `resolveTechSelection()`
-  live in `src/config/tech.ts` (pure). `runtimeDependencies()`, `devDependencies()`, `patchPackageJson()`,
-  `installDependencies()`, `pinnedPackages()` take an optional `selection` (defaults to
-  `FULL_TECH_SELECTION`, so existing callers/tests are unaffected). Empty `pnpm add` calls are
-  skipped (a bare `add` with no packages fails). `huskyPreCommit(selection)` adapts the hook
-  lines the same way.
-
-- **`src/config/site.ts` is the single source of truth for the site identity** in generated
-  projects (title, description, favicon, social preview image, author, X handle, locale,
-  theme color). `favicon` and `socialImage` take **either** a full URL or a local path under
-  `public/`; the CLI generates no image assets. Empty values are never rendered. A local
-  `socialImage` must be resolved against `site.url` before it reaches the HTML, because
-  social crawlers cannot resolve relative URLs. Both frameworks read it: the Vite `siteHead()` plugin injects the head tags
-  through `transformIndexHtml`, and the Next `metadata` export is built from the same object.
-  Never hardcode those values in `index.html`, `layout.tsx`, `vite.config.ts` or the README
-  template: adding a value means adding it to `SiteValues` and to the two consumers, so the
-  project never has to duplicate it.
-- **Adding a new generated file**: create `src/config/<x>.ts` (pure function returning the
-  exact content, ending in `\n`) + `src/generators/configure-<x>.ts`
-  (uses `joinPath`/`writeTextFile` from `filesystem.ts`) + call it from `run.ts` in step 1
-  + tests in `config.test.ts` and `generators.test.ts` (temporary directories),
-  + managed-file/selection coverage in `tech-selection-files.test.ts`.
-- **Next.js error pages** (`config/error-pages.ts`) are file conventions: never wire them
-  manually. Name the error component `ErrorPage`, not `Error`, or Biome fails in the
-  generated project with `noShadowRestrictedNames`. They must not depend on theme tokens.
-
-- **The MIT `LICENSE`** is written by `writeProjectLicense(projectDir, year)` with
-  `LICENSE_HOLDER` (the same author it writes to `package.json`) and the current year,
-  passed in from `run.ts` so the template stays pure and the tests stay year-independent.
-  `patchPackageJson` also sets `license: "MIT"`; the two must agree.
-- **Adding a dependency to generated projects**: define the exact version as a constant in
-  `generators/configure-project.ts` (`HUSKY_VERSION`, …), use it in `devDependencies()` (or
-  `runtimeDependencies()`), and if it carries a lifecycle script (`prepare: husky`), ALSO add it
-  in `patchPackageJson()` (otherwise the first `pnpm install` fails with exit 127 because the
-  script exists but the binary is not installed yet). `pinnedPackages()` picks it up
-  automatically for workspace excludes. Update `install.test.ts`,
-  `frameworks.test.ts` and `package-metadata.test.ts`.
-- **Vite/Next differences**: live in `frameworks/vite.ts|next.ts` behind the
-  `ProjectFramework` interface (`types.ts`): `scripts()`, `pinnedDependencies/DevDependencies()`,
-  `removedDependencyPatterns()`, `componentsJsonOptions()`, `configureTailwind/TanStackQuery/
-  Branding/Starter`. `run.ts` never does `if framework === ...`; it calls the polymorphic method.
-- **Git**: `git/*.ts` exposes pure constructors (`initArgs()`, `commitArgs()`, `pushArgs()`, …,
-  testable without git) + wrappers (`initRepository`, `createCommit`, …). `run.ts` only uses the wrappers.
-
-### 5.1 `raulmoracode.json`, managed templates and upgrade notes
-
-Every generated project gets a `raulmoracode.json` manifest (written by
-`configureManifest()`, the last step of the "Installing dependencies" task — **after**
-`formatProject`, so the hashes describe the committed bytes — and therefore part of the initial
-commit). It records `manifestVersion`, `cliVersion` (`VERSION` from `src/cli/args.ts`),
-`framework`, `selection`, `projectName`, `githubUrl`, `files` (POSIX path → sha256 of the managed
-file **as it is on disk**; missing files are skipped) and `dependencies` (`managedDependencyPins()`,
-i.e. the exact versions the CLI pinned). `upgrade/` reads it to tell the user's edits from the
-CLI's.
-
-**Changing a managed template requires an `UpgradeNotes` entry.** `UPGRADE_NOTES`
-(`src/upgrade/notes.ts`) is the only channel through which a generated project learns what a new
-CLI version changes, and `tests/upgrade-notes.test.ts` enforces it with the stored snapshot
-`src/upgrade/__snapshots__/templates.json` (rendered by the pure `template-snapshot.ts` for the
-`full`, `core` and `none` selections × both frameworks, with sorted keys and no absolute paths or
-timestamps). Whenever you touch a template in `src/config/*.ts`, a pin in
-`generators/configure-project.ts`, the managed-file inventory (`upgrade/managed-files.ts`) or a
-framework template, do:
-
-1. `UPDATE_TEMPLATE_SNAPSHOT=1 pnpm test --run tests/upgrade-notes.test.ts` (regenerates the
-   snapshot; without the env var the test fails and prints exactly which case/file/pin changed).
-2. Add or update the `UpgradeNotes` entry for the version in `src/cli/args.ts`, listing every
-   changed file in `changes[].files` (managed paths only — the snapshot's files plus the paths a
-   migration declares in `handles`) with a non-empty `what` and `why`, and the changed pins in
-   `what`/`why`.
-
-**Dropping a managed file requires a removal migration.** When the CLI stops generating a file,
-remove it from `upgrade/managed-files.ts` and register a migration in `upgrade/migrations/index.ts`
-whose `version` is the release that drops it and whose `handles` declares the path; its `run()` can
-be a no-op returning `{ touched: [], removed: [] }` (the useful part is `handles`). `buildUpgradePlan`
-classifies a manifest path with no template as `removed` only when a selected migration declares it,
-and `writeManagedFiles` then deletes the file on disk. `1.0.8` is the baseline that introduced the
-manifest, so projects created before it have no upgrade history to replay.
-
-### 5.2 `upgrade`: bringing a new CLI version to an existing project
-
-`raulmoracode-create upgrade` (`src/cli/upgrade.ts`, dispatched from `args.ts`) runs inside a
-generated project and always ends in a **ready-for-review** PR (`createPullRequest`, never
-`--draft`). Flow:
-
-1. `upgradePreflightChecks` (`upgrade/preflight.ts`, takes the `adopt` flag): Node 24 → pnpm 12
-   (`REQUIRED_PNPM_MAJOR`) → git → inside a repo → **clean working tree** → `gh` auth → `origin` is a
-   GitHub remote → `raulmoracode.json` exists and parses (without `--adopt` the error explains how to
-   adopt a pre-manifest project). Any failure: Spanish message, `exit 1`, nothing written. With
-   `--adopt` and no manifest the check returns `adopted` and the synthetic manifest is built in
-   memory — never written during the preflight.
-2. `readProjectState` (reads the project from disk, `upgrade/state.ts`) +
-   `buildUpgradePlan` (pure, `upgrade/plan.ts`): compares three hashes per
-   managed file — the template the CLI would render today, the hash in the manifest and the hash on
-   disk — and classifies each file as `updated`, `overwritten` (the user edited it), `new`,
-   `removed` (only when a migration handles it) or skipped `deleted-locally`. Pins are bumped to the
-   CLI's exact version, flagging `hadLocalVersion`; a pin the CLI no longer owns becomes
-   `keptDependencies`. Migrations come from `upgrade/migrations/index.ts` in ascending version order.
-3. `confirmUpgrade` (`prompts/upgrade.ts`) after `showUpgradeSummary` warns about the files that will
-   be overwritten. Declining writes nothing.
-4. `prepareUpgradeBranch` → `applyUpgradeFiles` → `commitUpgrade` → push → `createPullRequest`, as
-   four Clack tasks. `applyUpgradeFiles` writes the files (restoring the executable bit for
-   `EXECUTABLE_MANAGED_FILES`), runs the migrations, patches only the managed `package.json` fields,
-   merges `pnpm-workspace.yaml`, runs `pnpm install` + `normalizePackageJson` + Biome, then rewrites
-   the manifest with the **post-format** on-disk hashes.
-5. `commitUpgrade` makes two Conventional Commits: `chore: upgrade raulmoracode-create to <version>`
-   (everything else) and `chore: overwrite locally modified files` (only the overwritten files), so
-   the overwrite is reviewable on its own. `upgradePrBody(report)` builds the PR body from the report
-   alone (`truncateForGithub` only ever trims the diff sections).
-
-Rules that must not regress: the current branch is never touched, `git push` never uses `--force`,
-nothing resets or cleans, and any failure while writing or committing reverts exactly the files the
-run wrote (`revertAppliedFiles`, safe only because the preflight proved the tree was clean) and
-deletes the half-created branch. A failure at push/PR time **keeps** the branch and the commits and
-prints the exact retry commands.
-
-#### Adoption (`--adopt`) — projects without a manifest
-
-`--adopt` serves projects created before `1.0.8`, which have no `raulmoracode.json` and used to be a
-dead end. With the flag and no manifest, `upgrade` synthesizes the manifest in memory
-(`upgrade/adopt.ts`, pure `buildAdoptionManifest()`; never written during the preflight) and runs the
-normal flow against it — summary, confirmation, branch, commits, PR:
-
-- `manifestVersion: 1`, `cliVersion` `1.0.7` (`PRE_MANIFEST_CLI_VERSION`, the last release before the
-  manifest; the oldest migration is `1.1.0`, so adoption always replays the full chain).
-- `framework` from the `next`/`vite` dependencies or `next.config.*`/`vite.config.*`; a project that
-  matches both or neither throws `AdoptionError` instead of guessing.
-- `selection` from disk evidence only: `components.json` + `tailwindcss` (shadcn), `tw-animate-css`
-  (theme), `@tanstack/react-query`, `zustand`, `react-hook-form` + `zod`, `biome.json` +
-  `@biomejs/biome`, `vitest.config.ts` + `vitest`, `playwright.config.ts` + `@playwright/test`, both
-  Husky hooks + `husky`, both `.vscode` files. The cascade is enforced, so the inferred selection
-  never claims a managed file the project lacks.
-- `files` hashes the current on-disk content of the managed paths that exist plus the retired
-  `.github/pull_request_template.md`; `dependencies` records each managed pin at its installed
-  version and omits absent ones; `projectName` comes from `package.json` (fallback: repository
-  slug); `githubUrl` is normalized from `origin`.
-
-`--adopt` with an existing manifest is ignored with a warning and the manifest is never overwritten.
-`--check --adopt` runs the same preflights and plan, writes nothing, and exits 1 when changes are
-pending / 0 when there is nothing to do. `create` ignores the flag, like `--check`. Because a first
-adoption cannot distinguish local edits from CLI content, overwrite warnings do not fire on that run:
-the summary warns, the PR body carries an "Adopted project" section, and the diff is the review
-surface. Known limitations: non-managed creation artifacts such as `src/config/site.ts` are not
-recreated, and the registry theme is not re-applied to `globals.css` (only the `tw-animate-css` pin is
-aligned when detected). Rollback is adoption-aware: the synthetic manifest is untracked on the
-original branch, so `revertAppliedFiles` restores the tracked paths and removes the manifest
-separately instead of letting `git restore` abort on an unmatched pathspec. No managed template or
-pin changes, so adoption needs no `UPGRADE_NOTES` entry.
-
-`upgrade/` never imports Clack, and its I/O and processes go exclusively through
-`utils/filesystem.ts` and `utils/exec.ts`: the contract modules (manifest, managed-files, notes,
-version, package-json, plan, report, pr-body, template-snapshot, migrations/index) are pure, while
-the orchestration (`state.ts` reads, `preflight.ts` checks, `apply.ts` writes and spawns,
-`migrations/*` patch files) legitimately reads and writes the project and spawns git/pnpm — always
-via the utils layer, never `node:fs`, `child_process` or Clack. `github/gh.ts` wraps `gh` (arg
-builders + thin wrappers through `utils/exec.ts`), `git/upgrade.ts` wraps git.
-`runUpgrade({ verbose, deps })` takes `gh` and the default-branch detector as injectable
-dependencies so the E2E can run against a local bare remote. PR bodies are English; CLI messages
-are Spanish.
-
-### 5.3 `doctor`: diagnosing an existing project
-
-`raulmoracode-create doctor` (`src/cli/doctor.ts`) is read-only: it gathers facts from the current
-project (Node/pnpm/git versions, whether it is a repository, `package.json`, `raulmoracode.json`, the
-content of every path recorded in the manifest) and prints one diagnostic per check, exiting 1 when any
-of them is an `error` (warnings do not fail). The pure side is `src/doctor/checks.ts`
-(`diagnoseProject(facts)`), so every rule is testable without a disk; the CLI collects the facts only
-through `utils/filesystem.ts` and `utils/exec.ts` and prints with Clack (`intro`/`log`/`outro`). It
-covers the preflight checks plus the manifest-specific ones the CLI never surfaced: missing or
-unreadable `raulmoracode.json` (with the `--adopt` hint), version drift in both directions, managed
-files missing or edited since the CLI wrote them, managed pins missing or drifted, and managed scripts
-missing. It never writes, never prompts and never needs the network.
+- **Adding a generated file:** create `src/config/<x>.ts` with a pure function
+  returning exact content ending in `\n` + `src/generators/configure-<x>.ts`
+  using `joinPath`/`writeTextFile` from `filesystem.ts` + call it from
+  `run.ts` in the `Creating project` task in the documented order + tests in
+  `config.test.ts`, `generators.test.ts`, and flow/E2E coverage as appropriate.
+  If the file is framework-specific, add it behind `ProjectFramework` in
+  `frameworks/vite.ts` / `next.ts` instead of branching in `run.ts`.
+- **Extras:** option metadata (`EXTRA_IDS`, `EXTRA_OPTIONS`, `ExtraId`,
+  `ExtrasSelection`, `NO_EXTRAS`), cascade resolution (`resolveExtrasSelection`
+  with English notes) and `selectedExtraLabels()` live in `config/extras.ts`
+  (pure). `prompts/extras.ts` maps multiselect values into `ExtrasSelection`.
+  `runtimeDependencies()` adds `clsx` + `tailwind-merge` only with shadcn;
+  `devDependencies()` always has the base tools and framework Tailwind deps,
+  adding `tw-animate-css` only with theme. Empty `pnpm add` calls are skipped
+  (a bare `add` fails). `configureShadcn` writes `components.json` and
+  `src/lib/utils.ts` and, only when `extras.registry` is true, adds the registry
+  aliases to tsconfigs. `applyRegistryTheme` requires the cascade, runs the
+  shadcn CLI, cleans leftovers and restores aliases. `configureWorkspace` adds
+  `@raulmoracode/*` only with `extras.registry`.
+- **License/holder:** `config/license.ts` owns `LicenseChoice`, `LICENSE_CHOICES`,
+  `isLicenseChoice`, `licenseField`, `licenseDisplayName`, `licenseText`,
+  `licenseFileContent` and the canonical license texts (pure). `prompts/license.ts`
+  selects the choice and asks the holder (only when not `none`). `run.ts` writes
+  `LICENSE` through `writeProjectLicense(projectDir, new Date().getFullYear(),
+  { license, holder })` from `generators/configure-project.ts` (removes `LICENSE`
+  for `none`). `patchPackageJson` sets `author` to the holder string and
+  `license` via `licenseField`; `none` deletes both fields. Keep the two in
+  agreement. Tests are year-independent.
+- **Optional GitHub URL:** empty string means no `ls-remote`, no remote task, no
+  push task, no `homepage`/`repository` in `package.json`, no repository link in
+  the generated README. A non-empty URL is validated/normalized in
+  `prompts/github.ts`, checked with `git ls-remote` before tasks, used by
+  `addRemote`, and causes `remoteHasDivergentCommits` + `push` to run. Never
+  add `--force`, history rewriting, `gh` CLI calls, branch protection or PR
+  creation.
+- **`package.json` patch:** `patchPackageJson` sets `name`, `version: "0.1.0"`,
+  `private: true`, `type: "module"`, `author` (when a license/holder exists),
+  `homepage` + `repository` (only with a GitHub URL), computed `scripts`,
+  `license` (unless `none`); deletes `engines` and `packageManager`; removes
+  template dependencies matching `framework.removedDependencyPatterns()` from
+  both `dependencies` and `devDependencies`; preserves unknown fields and the
+  official generator's version ranges. `configureHuskyPrepare` adds
+  `prepare: "husky"` only after `installDependencies`.
+- **`prepare: husky` ordering:** the first `pnpm install` runs before Husky is
+  installed, so `prepare` must not exist yet; `configureHuskyPrepare` adds it
+  in the same task after the `pnpm add`s. `pnpm exec husky` then runs after
+  `git init` in the `Initializing Git` task.
+- **Vite/Next specifics:** all per-framework behavior is in
+  `frameworks/vite.ts` / `frameworks/next.ts`: scaffold command, scripts,
+  removed dependency patterns, `components.json` options, Tailwind dev
+  dependencies, Tailwind config files, starter files/cleanup, aliases.
+  `frameworks/index.ts` exports `frameworks` and `getFramework(id)`;
+  `frameworks/types.ts` declares `PackageJson` and `ProjectFramework`.
+- **Next error pages:** `config/error-pages.ts` provides `nextErrorPage()` and
+  `nextNotFoundPage()`. They are file conventions (no wiring) and use only
+  Tailwind utilities that exist everywhere, never theme tokens. The error
+  component must be named `ErrorPage`, not `Error` (`noShadowRestrictedNames`
+  fails in the generated project).
+- **Open editors:** `config/open-editors.ts` builds argument arrays and
+  handles quoting/platform candidates (`osascript` on macOS, ordered Linux
+  emulators, `wt` then `cmd` on Windows); it never spawns. The wrappers in
+  `generators/configure-open-editors.ts` call `exec` and turn failures into
+  warnings. Both confirmations are collected in `run.ts` before either wrapper
+  runs.
+- **Docs templates:** `config/docs.ts` renders the six English project docs.
+  `agentsNotice()` is only the template notice mentioning `@raulmoracode/create`
+  and `.opencode/opencode.json`. `readmeMd(options)` reads
+  `{ projectName, githubUrl, frameworkLabel }` and renders the title, optional
+  GitHub link, stack line, requirements, quick start, scripts table and
+  Playwright browser note. `configureDocs` writes all six files.
 
 ## 6. Subtle verified details (do not "simplify" them)
 
-- `create-vite@8.3.1` **does not exist**: scaffold with `create-vite@9.2.1` (the line that generates Vite 8)
-  then pin `vite@8.3.1`. `create-next-app@16.3.6` with flags `--ts --app --src-dir
-  --import-alias "@/*" --biome --use-pnpm --disable-git --yes` (no `--tailwind`: Tailwind is
-  pinned by the scaffolder).
-- pnpm major gate: the preflight derives `REQUIRED_PNPM_MAJOR` from `PNPM_VERSION`, so bumping
-  `PNPM_VERSION` moves the requirement automatically. The `README.md` Requirements line hardcodes
-  `pnpm@12.6.0` in its fix command: update it in the same change.
-- Husky 9.1.7: hooks in `.husky/pre-commit` (`pnpm check` + `pnpm test`) and
-  `.husky/commit-msg` (`pnpm exec commitlint --edit "$1"`), `prepare: husky` in scripts,
-  `commitlint.config.ts` = `{ extends: ["@commitlint/config-conventional"] }`.
-  The `husky` binary creates `.husky/_/` and sets `core.hooksPath` (hence the init→husky order matters).
-- `pnpm-workspace.yaml` (`minimumReleaseAge: 10080`) is written **after** installing
-  (before that, pnpm would reject recent versions); `refreshPnpmWorkspaceExcludes` merges
-  `pinnedPackages()` + the whole lockfile via `pnpm list --json` (`collectLockedPackages`) with
-  fallback to pins on failure, preserving existing entries (`mergePnpmWorkspaceYaml`).
-  With shadcn it also excludes the `@raulmoracode/*` scope (pure `registryScopeExcludes()`,
-  pnpm pattern syntax) so `shadcn add @raulmoracode/<component>` can install freshly
-  published scope packages despite the maturity gate.
-- Biome 2.5.14: `organizeImports` lives in `assist.actions.source` (not top-level); `dist`, `.next`,
-  `playwright-report` and `test-results` are ignored; `noSvgWithoutTitle`/`noAmbiguousAnchorText` are
-  `off` (templates ship demo assets that trigger them).
-- `components.json` must be the **full** shadcn 4.x configuration (`$schema`, `style
-  new-york`, `rsc`, `tsx`, `tailwind`, `aliases`, `registries: {"@raulmoracode":
-  "https://registry.raulmoracode.com/r/{name}.json"}`); the minimum with only `registries` is
-  rejected. `cn()` requires `clsx` + `tailwind-merge`.
-- Theme (`@raulmoracode/theme`, optional preset, requires shadcn): `REGISTRY_THEME_SPEC`
-  carries no version pin (registry item, not an npm package), applied via
-  `pnpm dlx shadcn@4.21.0 add @raulmoracode/theme --yes --overwrite` (`SHADCN_VERSION`
-  is the pinned shadcn CLI tool version in `config/components.ts`); the preset pins
-  `tw-animate-css@1.4.0` (`TW_ANIMATE_CSS_VERSION` in `generators/configure-project.ts`,
-  only with `theme`).
-- shadcn on Vite needs the `@/*` alias in **three** places: `vite.config.ts` (via
-  `fileURLToPath`), `tsconfig.app.json` and the root `tsconfig.json` (the shadcn CLI only reads the
-  root one; without it, a literal `@/` folder is created). Tsconfigs are parsed as JSONC.
-  `configureShadcn` additionally writes the registry aliases (`@components/*`, `@lib/*`,
-  `@hooks/*` → `src/...`, merged via pure `withRegistryAliases()`, never overwriting existing
-  paths) because registry file targets use those prefixes; Vite's `ensurePathAlias` merges for
-  the same reason (it runs after shadcn in `run.ts`).
-- Testing: `vitest.config.ts` (`environment: jsdom`) + `src/test/smoke.test.tsx` (Testing
-  Library). Requires `jsdom`. Note: the generated `test` script is `vitest` (watch); E2E
-  verifies with `vitest run` / `CI=true` so it does not hang.
+- **No version anchors in generated projects (v2 guarantee):** the CLI writes no
+  project manifest and keeps no state about files it generated. It does **not**
+  normalize or pin ranges: official generator pins are preserved; CLI-added
+  dependencies (`clsx`, `tailwind-merge`, `@biomejs/biome`, `vitest`,
+  `@testing-library/react`, `@testing-library/dom`, `jsdom`, `@playwright/test`,
+  `husky`, `@commitlint/cli`, `@commitlint/config-conventional`, framework
+  Tailwind deps, optional `tw-animate-css`) are installed with plain `pnpm add`
+  / `pnpm add -D` (standard pnpm ranges). `patchPackageJson` deletes `engines`
+  and `packageManager`; no `.nvmrc` is generated; `pnpm-lock.yaml` is kept.
+- **Scaffolding commands:** `create-vite@8.3.1` does not exist; use
+  `create-vite@9.2.1` (`pnpm create vite@9.2.1 <name> --template react-ts`,
+  the line that scaffolds Vite 8) and preserve the template's pins.
+  `create-next-app@16.3.6` runs with `--ts --app --src-dir --import-alias "@/*"
+  --biome --use-pnpm --disable-git --yes` (no `--tailwind`: the scaffolder
+  already configures Tailwind).
+- **Install command:** `pnpm install --no-frozen-lockfile` because
+  `patchPackageJson` changes `package.json` after the official scaffold (Next.js
+  ships its own lockfile), making the scaffold lockfile stale by design.
+- **Husky 9.1.7:** hooks in `.husky/pre-commit` (`pnpm check` then `pnpm test`)
+  and `.husky/commit-msg` (`pnpm exec commitlint --edit "$1"`), both executable;
+  `commitlint.config.ts` is `export default { extends:
+  ["@commitlint/config-conventional"] };`. `prepare: "husky"` is added after
+  installs via `configureHuskyPrepare`; `pnpm exec husky` runs after
+  `git init` (install-time execution has no `.git` and only warns).
+- **Workspace file:** `pnpm-workspace.yaml` with `minimumReleaseAge: 10080` is
+  written after installing. `configureWorkspace` collects `name@version` entries
+  from `pnpm list --depth Infinity --json` using `collectLockedPackages` (walks
+  `dependencies`, `devDependencies`, `optionalDependencies`, `peerDependencies`
+  across arrays/objects; sorted unique), adds `@raulmoracode/*` only with the
+  registry extra, and writes sorted single-quoted `minimumReleaseAgeExclude`
+  entries. On `pnpm list` failure it still writes `minimumReleaseAge` (and the
+  registry scope when selected). `mergePnpmWorkspaceYaml` unquotes entries
+  written by other tools and is idempotent.
+- **Biome 2.5.14:** `organizeImports` lives in `assist.actions.source` (not
+  top-level); `files.includes` is `["**", "!dist", "!.next",
+  "!playwright-report", "!test-results"]`; `overrides` disable formatter, linter
+  and assist for `src/index.css` and `src/app/globals.css` because Tailwind v4
+  directives are not parseable by Biome. `formatProject` runs `pnpm exec biome
+  check --write .` after installation and workspace configuration.
+- **Tailwind v4:** the entry CSS imports `tailwindcss` and includes `@theme
+  inline` mapping all shadcn custom properties (colors and radius scale) to
+  Tailwind utilities, so shadcn components styled with `bg-background`,
+  `border-input`, etc. render correctly. Vite uses `@tailwindcss/vite`; Next
+  uses `@tailwindcss/postcss` with `postcss.config.mjs`.
+- **shadcn configuration:** `components.json` must be the complete shadcn 4.x
+  config (`$schema`, `style: "new-york"`, `rsc`, `tsx`, `tailwind` with
+  `css`/`baseColor: "neutral"`/`cssVariables`, `aliases`). `registries` is added
+  only when the registry extra is selected:
+  `{"@raulmoracode": "https://registry.raulmoracode.com/r/{name}.json"}`.
+  `SHADCN_VERSION = "4.21.0"` is the pinned shadcn CLI tool used via `pnpm dlx`
+  (never a project dependency). `cn()` uses `clsx` + `tailwind-merge`.
+- **Registry aliases:** `@components/*` → `./src/components/*`, `@lib/*` →
+  `./src/lib/*`, `@hooks/*` → `./src/hooks/*`, merged with
+  `withRegistryAliases()` so existing paths win. They are written to
+  `tsconfig.app.json` and `tsconfig.json` when present (Vite) or
+  `tsconfig.json` (Next). Vite's `ensurePathAlias` merges `@/*` → `./src/*`
+  into both tsconfigs and `vite.config.ts` aliases `@` to `./src` via
+  `fileURLToPath`; tsconfigs are parsed as JSONC. Never add `baseUrl`:
+  TypeScript 7 rejects it (`TS5102`).
+- **Theme extra:** `@raulmoracode/theme` is a registry item (not an npm
+  package), so it carries no version pin; it is applied with `pnpm dlx
+  shadcn@4.21.0 add @raulmoracode/theme --yes --overwrite`. Afterwards the CLI
+  removes `src/package.json`, `src/tsconfig.json`, `src/postcss.config.mjs`; on
+  Vite it also removes `src/app/globals.css` and the empty `src/app` directory
+  (the tokens already landed in `src/index.css`); then it restores/merges the
+  registry aliases. It adds `tw-animate-css` as a devDependency. `applyRegistryTheme`
+  runs before `patchPackageJson` because the shadcn CLI rewrites `package.json`.
+- **Testing:** `vitest.config.ts` sets `environment: "jsdom"` and the `@` alias
+  to `./src` (Vitest does not read tsconfig paths). `src/test/smoke.test.tsx`
+  uses Testing Library. `jsdom` is required by the DOM environment. The
+  `test` script is `vitest` (watch); E2E runs `pnpm exec vitest run` with
+  `CI=true`.
+- **Playwright:** `playwright.config.ts` uses Chromium, `testDir: "./e2e"`,
+  `testMatch: "**/*.e2e.ts"`, `webServer: "pnpm dev"`, and the framework port
+  (`5173` Vite, `3000` Next). `e2e/smoke.e2e.ts` asserts the starter's `hello`
+  text. Local `pnpm e2e` needs `pnpm exec playwright install`; the generated CI
+  runs `pnpm exec playwright install --with-deps chromium`.
+- **Generated docs:** `agentsNotice()` is a short template notice only, no
+  skills section and no full guide. `SECURITY.md`, `CODE_OF_CONDUCT.md`,
+  `CONTRIBUTING.md`, `ARCHITECTURE.md` and `AGENTS.md` are minimal English
+  templates; `README.md` is a short generated overview. `CHANGELOG.md` is `#
+  Changelog` with a template comment and `## [Unreleased]`.
+- **CI template:** `.github/workflows/ci.yml` has one `validate` job on `push`
+  and `pull_request` with `contents: read`, pnpm action `12.6.0`, Node 24 with
+  `cache: pnpm`, `pnpm install --frozen-lockfile`, and steps in order:
+  `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm build`,
+  `pnpm exec playwright install --with-deps chromium`, `pnpm e2e`.
+- **`.gitignore` merge:** required entries are `node_modules`, `dist`, `.env`,
+  `.env.*`, comment `# Keep .env.example trackable (negates .env.*)`,
+  `!.env.example`, `.next`, `coverage`, comment `# Keep .opencode/ trackable
+  (dotfolders must travel with the repo)`, `!.opencode/`,
+  `!.opencode/opencode.json`. The negation order matters (last match wins).
+  `mergeGitignoreEntries` keeps existing lines and only appends missing ones,
+  returning `null` when complete (idempotent, single trailing newline).
+- **`.env.example`:** framework-specific placeholders (Vite: `VITE_API_URL`,
+  `VITE_PUBLIC_KEY`; Next: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_ANALYTICS_ID`,
+  `DATABASE_URL`) with instructions to copy to `.env` and never commit `.env`.
+- **OpenCode config:** `.opencode/opencode.json` has `$schema:
+  "https://opencode.ai/config.json"` and `skills:
+  ["https://raulmoracode.github.io/raulmoracode-skills/"]`.
+- **Validation:** project names: lowercase letters/digits/`._~-`, max 214,
+  cannot start with `.`/`_`, no surrounding whitespace, reject reserved names
+  (`node_modules`, `favicon.ico`, Windows device names). GitHub URLs: https,
+  host `github.com`, no credentials, exactly `/owner/repo`, owner/repo regexes,
+  reject `.`/`..`. Node version: parse major and require >= 24. Holder: trimmed
+  non-empty.
+- **Opening confirmations and commands:** both confirm prompts are asked after
+  the summary and before any opening process. VS Code: `code -n <projectDir>`.
+  OpenCode in a new terminal window: macOS `osascript -e` AppleScript commands
+  `tell application "Terminal" to do script "opencode '<shell-quoted dir>'"` and
+  `activate`; Linux tries `x-terminal-emulator -e opencode <dir>`,
+  `gnome-terminal -- opencode <dir>`, `konsole -e opencode <dir>`,
+  `xterm -e opencode <dir>` in that order; Windows tries `wt -d <dir> opencode
+  <dir>`, then `cmd /c start "" cmd /k opencode "<escaped dir>"`. Failures warn
+  and creation succeeds.
+- **Version identity:** `VERSION` in `src/cli/args.ts` is read at runtime from
+  `package.json` via `createRequire` (do not hardcode a version in source);
+  `tests/args.test.ts` and `tests/package-metadata.test.ts` enforce it.
 
 ## 7. Tests
 
 | File | What it covers |
 |---|---|
-| `validation.test.ts` | names, GitHub URLs, `isFramework`, `satisfiesNodeVersion`, `satisfiesPnpmVersion` |
-| `preflight.test.ts` | `run()` with mocked Clack/`exec`: pnpm major mismatch / unparsable output → actionable `PreflightError` + exit 1; pnpm 12.x proceeds (single `pnpm --version`) |
-| `config.test.ts` | each pure template (exact content + trailing `\n` + no tokens/machine paths), the `.gitignore` merge (appends the `.opencode/` negations last and stays idempotent) |
-| `agents-md-matrix.test.ts` | the generated `AGENTS.md` (`agentsMd()`): pinned exact content (single trailing `\n`, LF-only, no tokens/credentials/machine paths; documents scripts and conventions; delegates the behavioral guidance to the skills catalog, without a Git section or an empty command fence) + byte-identical in the managed tree for every snapshot selection × framework, with framework-specific guides (Vite vs Next), plus the tree pruning against the paths that exist on disk |
-| `readme-matrix.test.ts` | README for every snapshot selection × framework (`readmeMd()`): titles/credits the generator, Node/pnpm pinned, scripts table matches the real `projectScripts` in canonical order, tech-stack rows mirror the selection, shadcn/Husky sections only when those techs are selected, project-structure tree lists the tooling of the selection, site identity per framework, no machine paths |
-| `site-config.test.ts` | `src/config/site.ts` contract + its two consumers: `describeStack()`/`siteValues()`/`siteConfigTs()` (exact rendering, JSON escaping, trailing `\n`), the Vite `siteHead()` plugin (plugin name/order, `absolute()` resolution of local images against `site.url`, optional values spread away, wired into `vite.config.ts`) and Next `metadata` (conditional `metadataBase`, empty fields spread away, OG/Twitter cards), no machine paths |
-| `frameworks.test.ts` | registration, exact pins, scripts, removal patterns, `patch/normalize` against temp `package.json` |
-| `generators.test.ts` | each `configure*` against temp dirs (+ executable bit except win32), `configureManifest` (identity, pins, sha256 taken from disk, missing files skipped, hooks untouched) |
-| `install.test.ts` | `installDependencies` with mocked `exec`: `install`→`add`→`add -D` order, `cwd`, PostCSS variant on Next |
-| `tech-selection-files.test.ts` | selection-gated pins and managed files: exact runtime/dev pins per tech id (zustand; forms → react-hook-form + zod; `tw-animate-css` only with theme; `@playwright/test` only with playwright), they surface through `managedDependencyPins()`/`pinnedPackages()`, `playwright.config.ts` + the e2e script only with playwright, dependabot and the OpenCode config (`.opencode/opencode.json`) unconditional, theme/zustand/forms write no files and never manage `src/` application code |
-| `package-metadata.test.ts` | own metadata + `prepare: husky` and exact pins of generated projects |
-| `args.test.ts` | `parseArgs` (defaults, each flag, combined, unknown ignored, `-v` ≠ `--version`), `VERSION` pinned to `package.json`, help text contents, `printHelp` stdout |
-| `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: `promptAuthor()` (returns the typed name with the default URL, trims it, falls back to the default author on empty/blank/undefined) and `promptLicense()` (returns the selection, rejects unknown licenses with the Spanish message) |
-| `recovery.test.ts` | `shouldRemoveProjectDir` decision table + full `run()` integration (mocked Clack/`exec`, temp dirs, Node 24 only): mid-task failure removes the dir + exit 1; pre-task failure restores a reused empty dir + exit 1 |
-| `git.test.ts` | git arg builders (init, `branch -M main`, `remote add`, `add .`, `commit`, push without force) + real Git in temp dirs: init on `main`, remote, initial commit, push to a bare repo |
-| `exec.test.ts` | real `exec`: stdout, non-zero exit, stderr, missing binary (`spawnError`), `cwd`, args-as-array without interpolation; per-platform `resolveCommand`; `formatCommand` |
-| `error-handling.test.ts` | mocked `exec` (`importOriginal` + override): missing pnpm/git, non-zero exits, `remoteHasDivergentCommits` (diverge / ancestor / no branch / same), `PreflightError`, invalid URLs, `REMOTE_CONFLICT_MESSAGE` |
-| `layer-invariants.test.ts` | static import scan over all of `src/` enforcing §3: Clack only in `cli/`/`prompts/`, file I/O only through `utils/filesystem.ts` (sole `node:fs` importer), processes only through `utils/exec.ts` (sole `child_process` importer), `config/` performs no I/O, `git/`/`github/` never import each other, no Husky/Commitlint in `git/`, `upgrade/` split into pure contract vs effectful orchestration (no Clack, no `cli/`/`prompts/` imports) |
-| `doctor.test.ts` | `diagnoseProject()` for every level (Node, pnpm, git, `package.json`, manifest absent/unreadable, version drift in both directions, missing and modified managed files, missing/drifted pins, missing scripts) + `runDoctor()` with mocked `exec`/Clack in a temp project (healthy → exit 0; missing manifest → exit 1 with the `--adopt` hint) |
-| `upgrade-pr-body.test.ts` | `upgradePrBody` (empty plan, all statuses, notes with/without `action`, unmatched overwritten file, CRLF, pipe escaping), `unifiedDiff`/`diffLineCounts`/`diffCounts` on small inputs and caps, `truncateForGithub` (summary/⚠️/tables/action items survive, diffs trimmed, under the limit, idempotent) |
-| `github.test.ts` | `gh` arg builders (never `--draft`), `requireGhAuth` (`GhAuthError`, `gh auth login`), `findOpenPullRequest` with mocked `exec` (JSON, empty, garbage, no url, non-zero exit → `null`), `createPullRequest` (`--body-file`, temp file written and removed, URL extraction), `repoDefaultBranch` |
-| `upgrade-contract.test.ts` | manifest contract (hash/serialize/parse), `managedFiles()`, `managedPackageJson()`, `managedDependencyPins()`, `notesBetween()` |
-| `upgrade-notes.test.ts` | rendered managed-template snapshot vs `src/upgrade/__snapshots__/templates.json` (deterministic, sorted keys, no absolute paths; drift fails and prints the changed cases/files/pins; `UPDATE_TEMPLATE_SNAPSHOT=1` regenerates), `UPGRADE_NOTES` shape (non-empty version/summary/changes with non-empty `what`/`why`, every note file exists in the snapshot or in a migration's `handles`), 1.0.9 and 1.2.0 release notes present |
-| `e2e-scheduled-workflow.test.ts` | `.github/workflows/e2e-scheduled.yml`: schedule + `workflow_dispatch`, read-only permissions, `[vite, next]` matrix, Node 24, frozen-lockfile install, E2E command with `E2E_FRAMEWORK` from the matrix, observe-only |
-| `ci-workflow.test.ts` | `.github/workflows/ci.yml`: `main` pushes + PRs, read-only permissions, Node 24 + pnpm store cache, frozen-lockfile install, every validation step in order across all jobs, one E2E job per framework, never `--force`/history rewriting |
-| `publish-workflow.test.ts` | `.github/workflows/publish.yml`: `v*` tags only, semver/RC tag shape, tag / `package.json` / runtime-version agreement, unpublished version, changelog section, tag on `main` with green required checks, build + test before publish, dist/tarball/checksum verification, `latest`/`next` dist-tag, `gitHead` check, clean-install smoke, job summary and GitHub Release, never `--force`/history rewriting |
-| `upgrade-plan.test.ts` | pure `buildUpgradePlan`/`classifyManagedFiles`/`classifyDependencies` (updated/overwritten/new/removed/deleted-locally, `hadLocalVersion`, `keptDependencies`), migration selection in ascending (from, to] order + deleted paths, a dropped file only classified as `removed` when a migration handles it (the 1.3.0 `.github/pull_request_template.md` removal), `package.json` patch (keeps user fields, exact pins, never author/license), preflight helpers (GitHub remotes, default branch from the `gh` payload) |
-| `upgrade-engine.test.ts` | `runUpgrade()` with mocked Clack/`exec`/gh: exact command order (fetch → switch → commits → push), never `--force`/`reset`/`clean`/draft, overwritten files split into a dedicated second commit, deletes a managed file a migration declares as removed, no writes on preflight failure or declined confirmation, rollback (files + branch) on install/step failure, push failure keeps the branch and prints retry commands, `writeProjectManifest` mirrors `collectManagedFileHashes` and skips absent / migration-removed files |
-| `upgrade-migrations.test.ts` | the write-once migrations (`.gitignore` entries, `src/config/site.ts` fields, `README.md` structure): what each merges, idempotency (a second run writes nothing), absent and user-reshaped files left untouched, registry selection per version range, the `remove-pull-request-template` removal migration declaring its path and deleting nothing itself |
-| `upgrade-e2e.test.ts` | opt-in: real `run()` (mocked Clack) creates the project against a local bare remote, then a real `runUpgrade()` (with `VERSION` mocked to `1.3.0` so the removal migration is exercised) rewinds the manifest (the `.opencode/opencode.json` hash written at creation included), overwrites a locally edited managed file, deletes the `.github/pull_request_template.md` the project still has (absent from the branch manifest and from the branch), creates `chore/raulmoracode-update-<version>`, commits twice (`chore: upgrade …` + `chore: overwrite locally modified files` carrying only that file), pushes it and produces the PR body; no `.new` file is left behind and a second run is a no-op |
-| `e2e.test.ts` | opt-in via `E2E_FRAMEWORK=vite` or `next` (skipped by plain `pnpm test`): full `run()` with mocked Clack and real `exec` (except `ls-remote` and remote rewrite to local bare): pins, files (incl. `.opencode/opencode.json` committed and never ignored; no `.github/pull_request_template.md`, neither on disk nor in the manifest), `node_modules`, workspace, branding/starter per framework, `AGENTS.md` with the `## Skills` catalog section and no `## Pull requests`, `pnpm check` + `vitest run` + `build`, initial commit and push |
+| `validation.test.ts` | project name rules (valid, empty/blank, uppercase, leading `.`/`_`, spaces, 214-char limit, reserved names), GitHub URL rules (https, host, malformed, credentials, owner/repo), `isFramework`/`validateFramework`, `satisfiesNodeVersion` |
+| `preflight.test.ts` | full `run()` preflight with mocked Clack/`exec` (Node 24): any pnpm version accepted without major gate (e.g. 13.0.0), command order `pnpm --version` → `git --version` → git identity config with a single pnpm call, missing pnpm abort with instructions before prompts |
+| `config.test.ts` | every pure template: `biomeConfig` (schema, ignores, organizeImports, Tailwind CSS overrides), Tailwind CSS/Vite/PostCSS, Vitest/jsdom + smoke test, Playwright config/spec per framework, shadcn components/registry/aliases/`cn()`, Husky/Commitlint, env example, editorconfig, OpenCode, changelog, Next error pages, CI workflow, `.gitignore` merge/idempotency, extras cascade/labels, workspace YAML merge and `collectLockedPackages` |
+| `docs.test.ts` | all documentation templates end with a single LF newline and contain no machine paths/tokens; `agentsNotice` is only the template notice; `readmeMd` stack/scripts/Playwright browser note and optional GitHub link; `configureDocs` writes all six files exactly |
+| `frameworks.test.ts` | framework registry/labels; scaffold commands for Vite (`create-vite@9.2.1 ... --template react-ts`) and Next (`create-next-app@16.3.6` flags); scripts; removed dependency patterns; `components.json` options; Tailwind dev dependencies; `configureTailwind`; `configureStarter` cleanup/starter files and Vite alias preservation |
+| `generators.test.ts` | each `configure*` against temp dirs: Biome + tooling cleanup and `formatProject`, changelog, CI, env example, editorconfig, gitignore merge/idempotency, executable Husky hooks + commitlint config, OpenCode, testing, Playwright per framework, shadcn/registry aliases, theme add + cleanup + alias restore, workspace excludes/fallback, `patchPackageJson` metadata/scripts/license/removals/preservation, `configureHuskyPrepare`, dependency lists, `writeProjectLicense` per license and deletion for `none`, six docs files |
+| `install.test.ts` | `installDependencies` with mocked `exec`: `install --no-frozen-lockfile` → optional `add` runtime (`clsx`, `tailwind-merge` only with shadcn) → `add -D` base tools + framework Tailwind deps (+ `tw-animate-css` only with theme), `cwd`/`verbose`, bare package names without version suffixes or duplicates, empty runtime add skipped |
+| `package-metadata.test.ts` | repo `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, `main`/`exports`, shipped files `dist`, `README.md`, `LICENSE`, `engines` node `>=24`, `packageManager` `pnpm@12.6.0`, MIT license and scripts, exact dependency pins, public npmjs publish config |
+| `args.test.ts` | `parseArgs` defaults/flags/combined/unknown and removed arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents only creation and options; `printHelp` writes help to stdout |
+| `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: framework options/English message/reject unknown; project name trim/validation; GitHub URL empty accepted and normalized/validated; six license choices with MIT default/reject unknown; holder prompt no default, placeholder `Your name`, blank rejected; extras options with nothing preselected and cascade notes; both open confirmations with Yes default and English messages |
+| `flow.test.ts` | full `run()` with mocked Clack/`exec`: task titles; both confirmations collected before any opening process then VS Code + OpenCode opened; local-only run has no remote/`ls-remote`/push and no homepage/repository; license `none` skips holder prompt and omits `LICENSE`/`license`/`author`; GitHub URL adds remote/push tasks and `homepage`/`repository`; opening failures warn in English and the run still succeeds |
+| `recovery.test.ts` | `shouldRemoveProjectDir` decision table (all non-push tasks true, push false, null false); `run()` integration: mid-task failure removes the generated dir and exits 1; pre-task failure restores a reused empty dir and exits 1 |
+| `error-handling.test.ts` | mocked `exec`: spawn errors for pnpm/git produce `ExecError`, non-zero exit carries code/stderr; `remoteHasDivergentCommits` for divergent/ancestor/missing remote/same commit cases; `PreflightError` message; invalid GitHub URL rejected before execution; `REMOTE_CONFLICT_MESSAGE` asks to review without destructive push |
+| `git.test.ts` | git arg builders (`init`, `branch -M main`, `remote add origin`, `add .`, `commit -m`, `push -u origin main` without force); real Git integration in temp dirs: init on `main`, remote add, initial commit message, push to a bare repo |
+| `exec.test.ts` | real `exec`: stdout capture, non-zero rejection, stderr, missing binary `spawnError`, `cwd`, args-array passing without interpolation; `resolveCommand` per platform; `formatCommand` |
+| `layer-invariants.test.ts` | static import scan over all `src/`: Clack only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`, `child_process` only in `utils/exec.ts`, `config/` no I/O and never imports filesystem/exec, `git/` never imports Husky/Commitlint config |
+| `license.test.ts` | exact license choices and `isLicenseChoice`; `licenseField` (null for `none`); `licenseDisplayName` (`UNLICENSED` → Proprietary, `none` → None); `licenseFileContent` null for `none`, distinct texts with family markers, holder/year copyright, LF single trailing newline, GPL warranty sections and header fill |
+| `open-editors.test.ts` | pure helpers: VS Code args, POSIX shell quoting, AppleScript escaping, manual OpenCode command per platform; terminal candidates (macOS `osascript`, ordered Linux, Windows `wt`/`cmd`, unsupported `[]`); `openInVsCode` success/missing/generic warnings; `openInOpencode` success, fallback after failure, all-fail warning, unsupported-platform warning, verbose propagation |
+| `ci-workflow.test.ts` | repo `.github/workflows/ci.yml`: step order across all jobs, `main` push + PR triggers, read-only permissions, Node 24 + pnpm cache, frozen-lockfile install, `e2e-vite` and `e2e-next` jobs with `E2E_FRAMEWORK`, no force push/history rewrite |
+| `e2e-scheduled-workflow.test.ts` | `.github/workflows/e2e-scheduled.yml`: setup/E2E step order, weekly schedule + `workflow_dispatch` only, read-only permissions, `[vite, next]` matrix without fail-fast, Node 24 + pnpm cache, frozen install, E2E command with matrix `E2E_FRAMEWORK`, observe-only (no updates/pushes/secrets) |
+| `publish-workflow.test.ts` | `.github/workflows/publish.yml`: full step order; `v*` tag trigger; stable/RC tag shape; tag == `package.json` and version unpublished; CHANGELOG section gate; tagged commit on `main` with `validate`/`e2e-vite`/`e2e-next` checks green; build + test before publish; shebang/runtime version verification; tarball content/checksum checks; `latest`/`next` dist-tags; post-publish `gitHead` check; clean-install smoke (`--version`, `--help`); job summary metadata and GitHub Release; no force push/history rewrite |
+| `e2e.test.ts` | opt-in (`E2E_FRAMEWORK=vite` or `next`; skipped by plain `pnpm test`): full `run()` with mocked Clack and real `exec` except `git ls-remote` (empty) and `git remote add` rewritten to a local bare repo. Runs both URL and no-URL scenarios; verifies scaffold scripts/ranges (official pins preserved, no pinned base deps, no `engines`/`packageManager`), author/license/LICENSE, docs, components/aliases, hooks (executable), CI, workspace (minimumReleaseAge + excludes + registry scope, `react@`), theme CSS/cleanup, starter/error pages, `chore: initial project setup`, `.env.example`/`.opencode` tracking, `pnpm check`, `pnpm typecheck`, `vitest run`, `pnpm build`, Playwright list, and pushed bare remote (or no remote when URL empty) |
 
-Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override execMock)`.
-Unit = mocked `exec`; E2E = real `exec` except network/remote. Do not reduce coverage to make
-the suite pass; if you change behavior, update the corresponding test.
+Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override
+execMock)`. Unit tests mock `exec`; E2E uses real `exec` except network/remote.
+Do not reduce coverage to make the suite pass; update the corresponding test
+when behavior changes.
 
 ## 8. Rules for agents (this repo)
 
-1. Before changing anything, read `run.ts` + the involved generator/framework/config + its test.
-2. Respect the layer separation (§3). No Clack outside `cli/prompts`, no I/O outside
-   `filesystem.ts`, no processes outside `exec.ts`, no Husky/Commitlint logic in `git/`.
-3. External commands always as an args array (`["add", "pkg@1.2.3"]`), never interpolated.
-4. Exact versions in a single constant; verify Node 24 + pnpm 12.6 compatibility
-   (`npm view <pkg> version/engines`) before pinning.
-5. After changing code: `pnpm check`, `pnpm lint`, `pnpm test`, `pnpm build` (plus the affected
-   framework's E2E via `E2E_FRAMEWORK=vite|next` if it touches scaffolding, since plain
-   `pnpm test` skips it). Do not claim something passes if you did not run it.
-6. When done, report: what changed, files, validation performed, and remaining limitations.
+1. Before changing anything, read `src/cli/run.ts` + the involved
+   generator/framework/config + its test.
+2. Respect the layer separation (§3). No Clack outside `cli/`/`prompts/`, no I/O
+   outside `filesystem.ts`, no processes outside `exec.ts`, no Husky/Commitlint
+   logic in `git/`.
+3. External commands always as an args array (`["add", "pkg"]`), never
+   interpolated strings.
+4. This repo's own dependencies use exact versions in a single constant; verify
+   Node 24 + pnpm 12.6 compatibility (`npm view <pkg> version/engines`) before
+   changing. Do **not** reintroduce version-anchor behavior into generated
+   projects: official generator pins are preserved, CLI-added packages use plain
+   `pnpm add` ranges, and generated `package.json` has no `engines`/`packageManager`.
+   Do not reintroduce a CLI-owned project manifest or template-ownership state.
+5. Keep all CLI output and generated documentation in English.
+6. After changing code: `pnpm check`, `pnpm lint`, `pnpm test`, `pnpm build`
+   (plus the affected framework E2E via `E2E_FRAMEWORK=vite|next` if it touches
+   scaffolding, since plain `pnpm test` skips it). Do not claim something passes
+   if you did not run it.
+7. Keep `README.md`, `AGENTS.md`, `docs/PROJECT_SPEC.md` and `CHANGELOG.md`
+   consistent with the code and the release policy; document notable user-facing
+   changes under `## [Unreleased]` in `CHANGELOG.md`.
+8. When done, report: what changed, files, validation performed, and remaining
+   limitations.
 
 ## 9. Releases and publishing
 
 `docs/RELEASING.md` is the authoritative policy. Summary:
 
-- **SemVer is derived from the diff and the public contract**, not from the commit
-  prefix: breaking contract changes bump MAJOR, backward-compatible capabilities bump
-  MINOR, behavior fixes bump PATCH. In doubt, pick the higher version and justify it.
-- **Cadence**: one planned release per coherent cut (weekly or per milestone); changes
-  accumulate in `CHANGELOG.md` under `## [Unreleased]`. Hotfixes only for a visible,
-  bounded regression in the latest line. Never publish two versions the same day unless
-  it is a real hotfix.
+- **SemVer is derived from the diff and the public contract**, not from the
+  commit prefix: breaking contract changes bump MAJOR, backward-compatible
+  capabilities bump MINOR, behavior fixes bump PATCH. In doubt, pick the higher
+  version and justify it.
+- **Cadence**: one planned release per coherent cut (weekly or per milestone);
+  changes accumulate in `CHANGELOG.md` under `## [Unreleased]`. Hotfixes only for
+  a visible, bounded regression in the latest line. Never publish two versions
+  the same day unless it is a real hotfix.
 - **Channels**: `latest` gets stable versions only; `next` gets pre-releases
   `X.Y.Z-rc.N`. A major release goes to `next` first as an RC, is validated by
-  installing from npm, then goes stable on `latest`. A pre-release tag never updates
-  `latest`.
-- **Identity**: one version `X.Y.Z` in `package.json` (the single source; `VERSION` in
-  `src/cli/args.ts` derives from it at runtime), annotated tag `vX.Y.Z` on `main`,
-  section `## [X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`, one artifact built once in CI.
-  Never reuse a version, move a tag or overwrite a tarball.
+  installing from npm, then goes stable on `latest`. A pre-release tag never
+  updates `latest`.
+- **Identity**: one version `X.Y.Z` in `package.json` (the single source;
+  `VERSION` in `src/cli/args.ts` derives from it at runtime), annotated tag
+  `vX.Y.Z` on `main`, section `## [X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`, one
+  artifact built once in CI. Never reuse a version, move a tag or overwrite a
+  tarball.
 - **Release PR**: branch `release/<issue>-X.Y.Z`, one PR titled
-  `chore(release): X.Y.Z` with the version bump, the changelog move from `Unreleased`
-  to `[X.Y.Z] - date` and doc version references. Merge to `main`, wait for green CI,
-  then create and push the annotated tag (explicit authorization required; pushing the
-  tag triggers `.github/workflows/publish.yml`).
+  `chore(release): X.Y.Z` with the version bump, the changelog move from
+  `Unreleased` to `[X.Y.Z] - date` and doc version references. Merge to `main`,
+  wait for green CI, then create and push the annotated tag (explicit
+  authorization required; pushing the tag triggers `.github/workflows/publish.yml`).
 - **Publish gates** (`.github/workflows/publish.yml`): semver tag shape
-  `vX.Y.Z`/`vX.Y.Z-rc.N`; tag == `package.json` == compiled `--version`; version not
-  already on npm; `## [<version>]` section in `CHANGELOG.md`; tagged commit is an
-  ancestor of `main` with required checks (`validate`, `e2e-vite`, `e2e-next`) green;
-  frozen install, build, tests, dist/shebang check, tarball check and checksum; publish
-  `--tag latest` or `next`; post-publish `gitHead` check, clean-install smoke
-  (`--version`, `--help`), job summary metadata and GitHub Release from the changelog.
+  `vX.Y.Z`/`vX.Y.Z-rc.N`; tag == `package.json` == compiled `--version`; version
+  not already on npm; `## [<version>]` section in `CHANGELOG.md`; tagged commit
+  is an ancestor of `main` with required checks (`validate`, `e2e-vite`,
+  `e2e-next`) green; frozen install, build, tests, dist/shebang check, tarball
+  check and checksum; publish `--tag latest` or `next`; post-publish `gitHead`
+  check, clean-install smoke (`--version`, `--help`), job summary metadata and
+  GitHub Release from the changelog.
 - **Rollback**: never `npm unpublish` and never reuse a version. Run
-  `npm dist-tag add @raulmoracode/create@<previous> latest`, `npm deprecate` the bad
-  version with a reason, and fix forward with a new version.
-- `1.5.1` is frozen as the last stable 1.x; the next release is `2.0.0` for the tight
-  scaffolder pivot.
-
+  `npm dist-tag add @raulmoracode/create@<previous> latest`, `npm deprecate` the
+  bad version with a reason, and fix forward with a new version.
+- `1.5.1` is frozen as the last stable 1.x; the next release is `2.0.0` for the
+  tight scaffolder pivot.

@@ -7,7 +7,133 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-Nothing pending yet.
+### 2.0.0 — next release (breaking)
+
+#### Added
+
+- **License selection with a required holder prompt**: after the extras
+  multiselect the CLI asks for `MIT` (default), `Apache-2.0`, `BSD-3-Clause`,
+  `GPL-3.0`, `Proprietary` (`UNLICENSED`) or `None`. When a license is chosen,
+  a second prompt requires a non-blank holder name (placeholder `Your name`, no
+  default); the holder becomes the `package.json` `author` string and appears
+  in `LICENSE` with the current year. `None` skips the prompt and omits
+  `LICENSE`, `license` and `author`. Canonical full license texts live in
+  `src/config/license.ts`.
+- **Optional GitHub repository URL**: leaving the URL empty produces a
+  local-only Git repository on `main` with the initial commit and no remote,
+  `ls-remote` or push. Providing `https://github.com/<owner>/<repo>` validates
+  it, checks access with `git ls-remote`, adds `origin`, checks for divergent
+  remote commits and pushes with `git push -u origin main` (never `--force`).
+  GitHub metadata (`homepage`/`repository`) and the README link appear only
+  when a URL is provided. No GitHub CLI or token is required.
+- **Extra presets with a cascade**: `shadcn`, `Raulmoracode registry` and
+  `Raulmoracode theme`, all unselected by default. Selecting `theme` implies
+  `registry` and `shadcn`; selecting `registry` implies `shadcn`, with English
+  info notes explaining the cascade. A theme adds `tw-animate-css`; a registry
+  adds the `@raulmoracode` registry, `@components/*`/`@lib/*`/`@hooks/*`
+  aliases and the `@raulmoracode/*` workspace age exclusion.
+- **Opening the project in VS Code and OpenCode**: after the summary, two
+  English confirmations (default Yes) ask whether to open the project in
+  VS Code (`code -n <dir>`) and in OpenCode (a new terminal window running
+  `opencode <dir>` on macOS, Linux or Windows). Both answers are collected
+  before anything opens; failures print an English warning and creation still
+  succeeds.
+
+#### Changed
+
+- **Always-generated baseline** replaces the old tech presets: Tailwind CSS v4
+  (`@theme inline` token mapping), Biome, Vitest + Testing Library + jsdom
+  (smoke test), Playwright (Chromium config + smoke e2e + `e2e` script),
+  Husky + Commitlint (`pre-commit`, `commit-msg`, `commitlint.config.ts`,
+  `prepare: husky` added after installs), `.opencode/opencode.json` skills
+  catalog, `.env.example`, `.editorconfig`, English project docs (`AGENTS.md`
+  notice, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`,
+  `ARCHITECTURE.md`, `README.md`), `CHANGELOG.md`, `LICENSE`,
+  `.github/workflows/ci.yml` (check, `typecheck`, test, build, Playwright
+  Chromium install, e2e) and `typecheck` scripts (`tsc -b` on Vite,
+  `next typegen && tsc --noEmit` on Next.js).
+- **Creation-only English CLI**: `raulmoracode-create` only scaffolds new
+  projects. Help text, prompts, errors, warnings, summary and all generated
+  documentation are in English permanently. Flags are `--verbose`, `-h`/`--help`
+  and `-V`/`--version`; `VERSION` is derived at runtime from `package.json`.
+- **Preflights**: Node >= 24, pnpm available in `PATH` (no pnpm major gate),
+  Git available and a configured Git identity (`user.name`/`user.email`). No
+  GitHub CLI or token preflight.
+- **No version anchors in generated projects**: the CLI no longer writes a
+  project manifest or tracks template ownership, no longer normalizes or pins
+  dependency ranges, no longer injects `engines`, `packageManager` or `.nvmrc`.
+  Official generator pins are preserved; packages added by the CLI are installed
+  with plain `pnpm add` / `pnpm add -D` (standard ranges); `pnpm-lock.yaml` is
+  kept. `pnpm-workspace.yaml` is still generated after installation with
+  `minimumReleaseAge: 10080` and `minimumReleaseAgeExclude` entries collected
+  from `pnpm list --depth Infinity --json` (plus `@raulmoracode/*` only with the
+  registry extra).
+- **Prompt order**: framework → project name → optional GitHub URL → extras
+  multiselect → license → license holder. Summary fields: Framework, License,
+  Holder, Local, GitHub (when provided), Extras.
+- **Task list**: `Creating project`, `Installing dependencies`,
+  `Configuring workspace`, `Initializing Git`, optional `Configuring remote`,
+  `Creating initial commit`, optional `Pushing to GitHub`.
+- **Generated project docs simplified**: the generated `AGENTS.md` is only a
+  short template notice pointing at `@raulmoracode/create` and
+  `.opencode/opencode.json`; the other docs are minimal English templates.
+  Generated `README.md` is a short overview with scripts, requirements and an
+  optional repository link.
+- **Tailwind CSS v4 `@theme inline` token mapping** in the generated entry CSS
+  and **Biome overrides** disabling formatter/linter/assist for Tailwind entry
+  files; generated Biome config no longer disables `noSvgWithoutTitle` or
+  `noAmbiguousAnchorText`.
+- **Package scripts/metadata**: `package.json` gets `version: "0.1.0"`,
+  `private: true`, `type: "module"`, framework scripts, optional author/license
+  and optional homepage/repository; ESLint/Oxlint/`globals` template
+  dependencies are removed. `prepare: "husky"` is added after dependencies are
+  installed; `pnpm exec husky` runs after `git init`.
+
+#### Removed
+
+- **Commands and flags**: `upgrade` (and its `--check`/`--dry-run` and `--adopt`
+  flags) and `doctor` are gone; the binary has no subcommands. The generated
+  project manifest `raulmoracode.json`, the managed-file/template-ownership
+  engine, `UPGRADE_NOTES`, the template snapshot and the migration registry are
+  removed.
+- **GitHub CLI integration**: `gh` wrappers, pull request creation, GitHub auth
+  checks and branch protection/ruleset setup are removed.
+- **Optional stacks and presets**: TanStack Query, Zustand, React Hook Form +
+  Zod, VS Code settings, Dependabot, `.github/pull_request_template.md`,
+  `.nvmrc`, `engines`, `packageManager`, exact-pin normalization and the old
+  tech-preset multiselect are removed.
+- **Branding/site configuration**: `src/config/site.ts`, Vite `siteHead()`
+  plugin, Next `metadata` injection, template title/favicon removal and the
+  starter branding logic are removed.
+- **Spanish CLI messages** are removed; English is permanent.
+
+#### Fixed
+
+- Push failures keep the completed project and print the manual retry command;
+  other task failures remove the directory only when it was created by this
+  run, and a pre-task failure restores a reused empty destination directory.
+- Divergent remotes abort with a clear message; no destructive push or
+  `--force` is used anywhere.
+- Missing/failed VS Code or terminal/OpenCode openings warn in English instead
+  of failing the run.
+- `pnpm --version` is probed once with no major gate; missing tools abort
+  before any prompt or write.
+
+#### Migration from 1.x
+
+- **`1.5.1` remains the last stable 1.x release** (only critical hotfixes on
+  that line). Users who need `upgrade`, `doctor`, `--check`/`--dry-run`/`--adopt`,
+  the manifest, or the old tech presets/`.nvmrc`/VS Code/Dependabot/branding
+  behavior should stay on `@raulmoracode/create@1.5.1`.
+- **Generated projects keep working as-is**: the CLI no longer tracks or
+  modifies projects it created. There is no automatic conversion to 2.0.0; new
+  projects created with 2.0.0 are plain standalone repositories.
+- **English output** replaces all Spanish messages; automation that matched
+  Spanish CLI text must be updated.
+- **Upgrade path**: install `@raulmoracode/create@2.0.0` (or the release
+  candidate from the `next` dist-tag) for new projects. Existing 1.x projects
+  that want the new baseline can be regenerated or updated manually (Tailwind
+  v4 `@theme inline`, Biome, Vitest, Playwright, Husky, English docs, CI).
 
 ## [1.5.1] - 2026-10-28
 

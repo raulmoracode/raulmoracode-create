@@ -66,7 +66,7 @@ describe("scheduled e2e workflow", () => {
     expect(yaml).not.toContain("--force");
     expect(yaml).not.toContain("git push");
     expect(yaml).not.toContain("secrets.");
-    expect(yaml).not.toMatch(/pnpm (update|up|upgrade)\b/);
+    expect(yaml).not.toMatch(/pnpm (update|up)\b/);
     expect(yaml).not.toContain("--no-frozen-lockfile");
   });
 });

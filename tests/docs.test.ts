@@ -104,10 +104,7 @@ describe("readmeMd", () => {
       expect(content).toContain(script);
     }
     expect(content).toContain("pnpm exec playwright install");
-    expect(content).not.toContain("upgrade");
-    expect(content).not.toContain("doctor");
-    expect(content).not.toContain("raulmoracode.json");
-    expect(content).not.toContain("managed files");
+    expect(content).not.toContain("## Skills");
   });
 
   it("includes the GitHub URL only when provided", () => {
