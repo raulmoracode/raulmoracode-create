@@ -35,9 +35,18 @@ function runCommand(
   });
 }
 
+const ALL_BASE_DOCS = [
+  "codeOfConduct",
+  "contributing",
+  "security",
+  "architecture",
+  "editorconfig",
+];
+
 const state = vi.hoisted(() => ({
   answers: [] as string[],
   selectAnswers: [] as string[],
+  baseDocs: [] as string[],
 }));
 
 let bareRemote: string;
@@ -67,7 +76,12 @@ vi.mock("@clack/prompts", () => ({
     },
   ),
   select: vi.fn(async () => state.selectAnswers.shift() ?? "MIT"),
-  multiselect: vi.fn(async () => ["shadcn", "registry", "theme"]),
+  multiselect: vi.fn(async (options?: { message?: string }) => {
+    if (options?.message?.includes("base files")) {
+      return [...state.baseDocs];
+    }
+    return ["shadcn", "registry", "theme"];
+  }),
   text: vi.fn(async () => state.answers.shift() ?? ""),
   confirm: vi.fn(async () => false),
   cancel: vi.fn(),
@@ -116,10 +130,12 @@ async function runScenario(
   projectName: string,
   githubUrl: string,
   license = "MIT",
+  baseDocs: string[] = ALL_BASE_DOCS,
 ): Promise<void> {
   const { log } = await import("@clack/prompts");
   state.answers = [projectName, githubUrl, "Jane Doe"];
   state.selectAnswers = [framework, license];
+  state.baseDocs = [...baseDocs];
   const exitSpy = vi.spyOn(process, "exit").mockImplementation((code) => {
     const errors = (log.error as ReturnType<typeof vi.fn>).mock.calls
       .map(([message]) => String(message))
@@ -137,9 +153,10 @@ async function runScenario(
 
 async function verifyProject(
   projectDir: string,
-  options: { projectName: string; githubUrl: string },
+  options: { projectName: string; githubUrl: string; baseDocs?: string[] },
 ): Promise<void> {
   const { projectName, githubUrl } = options;
+  const baseDocs = options.baseDocs ?? ALL_BASE_DOCS;
   const withUrl = githubUrl.length > 0;
   expect(existsSync(join(projectDir, "package.json"))).toBe(true);
   expect(existsSync(join(projectDir, ".git"))).toBe(true);
@@ -214,7 +231,6 @@ async function verifyProject(
   expect(license).toContain("Jane Doe");
 
   for (const file of [
-    ".editorconfig",
     ".env.example",
     ".opencode/opencode.json",
     "biome.json",
@@ -230,13 +246,21 @@ async function verifyProject(
     ".github/workflows/ci.yml",
     "CHANGELOG.md",
     "AGENTS.md",
-    "SECURITY.md",
-    "CODE_OF_CONDUCT.md",
-    "CONTRIBUTING.md",
-    "ARCHITECTURE.md",
     "README.md",
   ]) {
     expect(existsSync(join(projectDir, file)), file).toBe(true);
+  }
+  const optionalFiles: Array<[string, string]> = [
+    [".editorconfig", "editorconfig"],
+    ["CODE_OF_CONDUCT.md", "codeOfConduct"],
+    ["CONTRIBUTING.md", "contributing"],
+    ["SECURITY.md", "security"],
+    ["ARCHITECTURE.md", "architecture"],
+  ];
+  for (const [file, id] of optionalFiles) {
+    expect(existsSync(join(projectDir, file)), file).toBe(
+      baseDocs.includes(id),
+    );
   }
   for (const removed of [
     ".nvmrc",

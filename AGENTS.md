@@ -83,14 +83,14 @@ src/
 ├── index.ts            # entry point: shebang + parseArgs/help/version + run({verbose}) + catch
 ├── cli/                # args.ts (flags, VERSION, help), output.ts (Clack output), run.ts (orchestrator)
 ├── prompts/            # ALL user interaction lives here (Clack): framework, project, github,
-│                       # extras, license, open, cancel
+│                       # extras, base-docs, license, open, cancel
 ├── frameworks/         # Vite vs Next differences behind ProjectFramework (types/index/vite/next)
 ├── generators/         # steps that modify the generated project (configure-*, create-project)
 ├── git/                # Git operations ONLY (arg builders + thin wrappers: init, commit, remote, push)
 ├── config/             # PURE templates and constants: functions returning strings, no I/O
-│                       # (biome, changelog, ci, commitlint, components, docs, editorconfig,
-│                       # env-example, error-pages, extras, gitignore, husky, license,
-│                       # open-editors, opencode, playwright, tailwind, testing, workspace)
+│                       # (base-docs, biome, changelog, ci, commitlint, components, docs,
+│                       # editorconfig, env-example, error-pages, extras, gitignore, husky,
+│                       # license, open-editors, opencode, playwright, tailwind, testing, workspace)
 └── utils/
     ├── exec.ts         # ONLY external-process execution path (spawn)
     ├── filesystem.ts   # ONLY file I/O (read/write/mkdir/chmod/rm/JSONC)
@@ -169,9 +169,14 @@ CLI check.
    `shadcn`, `Raulmoracode registry`, `Raulmoracode theme`;
    `resolveExtrasSelection` enforces the cascade and returns English notes that
    `run.ts` logs with `showInfo`.
-5. `promptLicense()` — select over `MIT` (default), `Apache-2.0`,
+5. `promptBaseDocs()` — multiselect (`initialValues` all five ids,
+   `required: false`) over `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`,
+   `SECURITY.md`, `ARCHITECTURE.md` and `.editorconfig`; returns
+   `BaseDocsSelection` (`codeOfConduct`, `contributing`, `security`,
+   `architecture`, `editorconfig`).
+6. `promptLicense()` — select over `MIT` (default), `Apache-2.0`,
    `BSD-3-Clause`, `GPL-3.0`, `Proprietary` (`UNLICENSED`), `None`.
-6. `promptLicenseHolder()` — only when the license is not `none`; required
+7. `promptLicenseHolder()` — only when the license is not `none`; required
    non-blank text, no default (placeholder `Your name`).
 
 **Destination (`checkDestination`):** resolves `<cwd>/<name>`. If it exists and
@@ -187,8 +192,10 @@ failure into a `PreflightError`.
    `framework.configureTailwind` → `framework.configureStarter` → if
    `extras.shadcn`: `configureShadcn` → if `extras.theme`: `applyRegistryTheme`
    → `configureBiome` → `configureTesting` → `configurePlaywright` →
-   `configureGitHooks` → `configureEditorconfig` + `configureEnvExample` →
-   `configureDocs` → `configureChangelog` → `writeProjectLicense` (current year) →
+   `configureGitHooks` → if `baseDocs.editorconfig`: `configureEditorconfig` +
+   `configureEnvExample` → `configureDocs` (writes `AGENTS.md` and `README.md`
+   always; the other docs only when selected) → `configureChangelog` →
+   `writeProjectLicense` (current year) →
    `augmentGitignore` → `configureOpencode` → `configureCi` → `patchPackageJson`.
 2. **`Installing dependencies`:** `installDependencies` (`pnpm install
    --no-frozen-lockfile`; `pnpm add clsx tailwind-merge` only when shadcn is
@@ -315,12 +322,21 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
   `generators/configure-open-editors.ts` call `exec` and turn failures into
   warnings. Both confirmations are collected in `run.ts` before either wrapper
   runs.
+- **Base files selection:** `config/base-docs.ts` owns `BASE_DOC_IDS`,
+  `BASE_DOC_OPTIONS`, `BaseDocsSelection`, `DEFAULT_BASE_DOCS` and
+  `selectedBaseDocFiles()`. `prompts/base-docs.ts` (`promptBaseDocs`) asks which
+  of `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md`
+  and `.editorconfig` to include (all preselected). `configureDocs` always
+  writes `AGENTS.md` and `README.md` and writes the optional docs only when
+  selected; `run.ts` calls `configureEditorconfig` only when
+  `baseDocs.editorconfig` is true.
 - **Docs templates:** `config/docs.ts` renders the six English project docs.
   `agentsNotice()` is only the template notice mentioning `@raulmoracode/create`
   and `.opencode/opencode.json`. `readmeMd(options)` reads
   `{ projectName, githubUrl, frameworkLabel }` and renders the title, optional
   GitHub link, stack line, requirements, quick start, scripts table and
-  Playwright browser note. `configureDocs` writes all six files.
+  Playwright browser note. `configureDocs(projectDir, { ...options, baseDocs })`
+  writes all six when every optional base file is selected.
 
 ## 6. Subtle verified details (do not "simplify" them)
 
@@ -449,15 +465,15 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
 |---|---|
 | `validation.test.ts` | project name rules (valid, empty/blank, uppercase, leading `.`/`_`, spaces, 214-char limit, reserved names), GitHub URL rules (https, host, malformed, credentials, owner/repo), `isFramework`/`validateFramework`, `satisfiesNodeVersion` |
 | `preflight.test.ts` | full `run()` preflight with mocked Clack/`exec` (Node 24): any pnpm version accepted without major gate (e.g. 13.0.0), command order `pnpm --version` → `git --version` → git identity config with a single pnpm call, missing pnpm abort with instructions before prompts |
-| `config.test.ts` | every pure template: `biomeConfig` (schema, ignores, organizeImports, Tailwind CSS overrides), Tailwind CSS/Vite/PostCSS, Vitest/jsdom + smoke test, Playwright config/spec per framework, shadcn components/registry/aliases/`cn()`, Husky/Commitlint, env example, editorconfig, OpenCode, changelog, Next error pages, CI workflow, `.gitignore` merge/idempotency, extras cascade/labels, workspace YAML merge and `collectLockedPackages` |
-| `docs.test.ts` | all documentation templates end with a single LF newline and contain no machine paths/tokens; `agentsNotice` is only the template notice; `readmeMd` stack/scripts/Playwright browser note and optional GitHub link; `configureDocs` writes all six files exactly |
+| `config.test.ts` | every pure template: `biomeConfig` (schema, ignores, organizeImports, Tailwind CSS overrides), Tailwind CSS/Vite/PostCSS, Vitest/jsdom + smoke test, Playwright config/spec per framework, shadcn components/registry/aliases/`cn()`, Husky/Commitlint, env example, editorconfig, OpenCode, changelog, Next error pages, CI workflow, `.gitignore` merge/idempotency, extras cascade/labels, base-docs options/defaults/selected files, workspace YAML merge and `collectLockedPackages` |
+| `docs.test.ts` | all documentation templates end with a single LF newline and contain no machine paths/tokens; `agentsNotice` is only the template notice; `readmeMd` stack/scripts/Playwright browser note and optional GitHub link; `configureDocs` writes all six files exactly and only the selected optional docs (always AGENTS/README) |
 | `frameworks.test.ts` | framework registry/labels; scaffold commands for Vite (`create-vite@9.2.1 ... --template react-ts`) and Next (`create-next-app@16.3.6` flags); scripts; removed dependency patterns; `components.json` options; Tailwind dev dependencies; `configureTailwind`; `configureStarter` cleanup/starter files and Vite alias preservation |
 | `generators.test.ts` | each `configure*` against temp dirs: Biome + tooling cleanup and `formatProject`, changelog, CI, env example, editorconfig, gitignore merge/idempotency, executable Husky hooks + commitlint config, OpenCode, testing, Playwright per framework, shadcn/registry aliases, theme add + cleanup + alias restore, workspace excludes/fallback, `patchPackageJson` metadata/scripts/license/removals/preservation, `configureHuskyPrepare`, dependency lists, `writeProjectLicense` per license and deletion for `none`, six docs files |
 | `install.test.ts` | `installDependencies` with mocked `exec`: `install --no-frozen-lockfile` → optional `add` runtime (`clsx`, `tailwind-merge` only with shadcn) → `add -D` base tools + framework Tailwind deps (+ `tw-animate-css` only with theme), `cwd`/`verbose`, bare package names without version suffixes or duplicates, empty runtime add skipped |
 | `package-metadata.test.ts` | repo `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, `main`/`exports`, shipped files `dist`, `README.md`, `LICENSE`, `engines` node `>=24`, `packageManager` `pnpm@12.6.0`, MIT license and scripts, exact dependency pins, public npmjs publish config |
 | `args.test.ts` | `parseArgs` defaults/flags/combined/unknown and removed arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents only creation and options; `printHelp` writes help to stdout |
-| `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: framework options/English message/reject unknown; project name trim/validation; GitHub URL empty accepted and normalized/validated; six license choices with MIT default/reject unknown; holder prompt no default, placeholder `Your name`, blank rejected; extras options with nothing preselected and cascade notes; both open confirmations with Yes default and English messages |
-| `flow.test.ts` | full `run()` with mocked Clack/`exec`: task titles; both confirmations collected before any opening process then VS Code + OpenCode opened; local-only run has no remote/`ls-remote`/push and no homepage/repository; license `none` skips holder prompt and omits `LICENSE`/`license`/`author`; GitHub URL adds remote/push tasks and `homepage`/`repository`; opening failures warn in English and the run still succeeds |
+| `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: framework options/English message/reject unknown; project name trim/validation; GitHub URL empty accepted and normalized/validated; six license choices with MIT default/reject unknown; holder prompt no default, placeholder `Your name`, blank rejected; extras options with nothing preselected and cascade notes; base-docs multiselect with all preselected, partial selection and none; both open confirmations with Yes default and English messages |
+| `flow.test.ts` | full `run()` with mocked Clack/`exec`: task titles; both confirmations collected before any opening process then VS Code + OpenCode opened; local-only run has no remote/`ls-remote`/push and no homepage/repository; license `none` skips holder prompt and omits `LICENSE`/`license`/`author`; GitHub URL adds remote/push tasks and `homepage`/`repository`; opening failures warn in English and the run still succeeds; base-docs selection writes only selected optional files and always AGENTS/README |
 | `recovery.test.ts` | `shouldRemoveProjectDir` decision table (all non-push tasks true, push false, null false); `run()` integration: mid-task failure removes the generated dir and exits 1; pre-task failure restores a reused empty dir and exits 1 |
 | `error-handling.test.ts` | mocked `exec`: spawn errors for pnpm/git produce `ExecError`, non-zero exit carries code/stderr; `remoteHasDivergentCommits` for divergent/ancestor/missing remote/same commit cases; `PreflightError` message; invalid GitHub URL rejected before execution; `REMOTE_CONFLICT_MESSAGE` asks to review without destructive push |
 | `git.test.ts` | git arg builders (`init`, `branch -M main`, `remote add origin`, `add .`, `commit -m`, `push -u origin main` without force); real Git integration in temp dirs: init on `main`, remote add, initial commit message, push to a bare repo |
@@ -468,7 +484,7 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
 | `ci-workflow.test.ts` | repo `.github/workflows/ci.yml`: step order across all jobs, `main` push + PR triggers, read-only permissions, Node 24 + pnpm cache, frozen-lockfile install, `e2e-vite` and `e2e-next` jobs with `E2E_FRAMEWORK`, no force push/history rewrite |
 | `e2e-scheduled-workflow.test.ts` | `.github/workflows/e2e-scheduled.yml`: setup/E2E step order, weekly schedule + `workflow_dispatch` only, read-only permissions, `[vite, next]` matrix without fail-fast, Node 24 + pnpm cache, frozen install, E2E command with matrix `E2E_FRAMEWORK`, observe-only (no updates/pushes/secrets) |
 | `publish-workflow.test.ts` | `.github/workflows/publish.yml`: full step order; `v*` tag trigger; stable/RC tag shape; tag == `package.json` and version unpublished; CHANGELOG section gate; tagged commit on `main` with `validate`/`e2e-vite`/`e2e-next` checks green; build + test before publish; shebang/runtime version verification; tarball content/checksum checks; `latest`/`next` dist-tags; post-publish `gitHead` check; clean-install smoke (`--version`, `--help`); job summary metadata and GitHub Release; no force push/history rewrite |
-| `e2e.test.ts` | opt-in (`E2E_FRAMEWORK=vite` or `next`; skipped by plain `pnpm test`): full `run()` with mocked Clack and real `exec` except `git ls-remote` (empty) and `git remote add` rewritten to a local bare repo. Runs both URL and no-URL scenarios; verifies scaffold scripts/ranges (official pins preserved, no pinned base deps, no `engines`/`packageManager`), author/license/LICENSE, docs, components/aliases, hooks (executable), CI, workspace (minimumReleaseAge + excludes + registry scope, `react@`), theme CSS/cleanup, starter/error pages, `chore: initial project setup`, `.env.example`/`.opencode` tracking, `pnpm check`, `pnpm typecheck`, `vitest run`, `pnpm build`, Playwright list, and pushed bare remote (or no remote when URL empty) |
+| `e2e.test.ts` | opt-in (`E2E_FRAMEWORK=vite` or `next`; skipped by plain `pnpm test`): full `run()` with mocked Clack and real `exec` except `git ls-remote` (empty) and `git remote add` rewritten to a local bare repo. Runs URL (all base files) and no-URL (selected base files, omitted docs/editorconfig absent) scenarios; verifies scaffold scripts/ranges (official pins preserved, no pinned base deps, no `engines`/`packageManager`), author/license/LICENSE, docs, components/aliases, hooks (executable), CI, workspace (minimumReleaseAge + excludes + registry scope, `react@`), theme CSS/cleanup, starter/error pages, `chore: initial project setup`, `.env.example`/`.opencode` tracking, `pnpm check`, `pnpm typecheck`, `vitest run`, `pnpm build`, Playwright list, and pushed bare remote (or no remote when URL empty) |
 
 Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override
 execMock)`. Unit tests mock `exec`; E2E uses real `exec` except network/remote.

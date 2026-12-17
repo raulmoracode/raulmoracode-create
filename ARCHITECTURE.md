@@ -42,10 +42,10 @@ src/
 `src/cli/run.ts` is the orchestrator:
 
 1. **Preflights**: Node >= 24, `pnpm --version` (existence only, no major gate), `git --version`, and configured Git identity (`user.name` and `user.email`).
-2. **Prompts**: framework → project name → optional GitHub repository URL → extras multiselect (`shadcn`, Raulmoracode registry, Raulmoracode theme; cascade theme → registry → shadcn) → license → license holder (unless `None`).
+2. **Prompts**: framework → project name → optional GitHub repository URL → extras multiselect (`shadcn`, Raulmoracode registry, Raulmoracode theme; cascade theme → registry → shadcn) → base files multiselect (`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md`, `.editorconfig`; all preselected) → license → license holder (unless `None`).
 3. **Destination check**: reuse an empty directory, refuse a non-empty one without deleting user content; when a GitHub URL is given, check remote access with `git ls-remote`.
 4. **Tasks**:
-   - `Creating project`: official scaffold, Tailwind, starter files, optional shadcn/theme, Biome, Vitest, Playwright, Husky + Commitlint, `.env.example`, `.editorconfig`, docs, `CHANGELOG.md`, `LICENSE`, `.gitignore`, OpenCode config, CI workflow and `package.json` patch.
+   - `Creating project`: official scaffold, Tailwind, starter files, optional shadcn/theme, Biome, Vitest, Playwright, Husky + Commitlint, `.env.example`, optional `.editorconfig`, docs (`AGENTS.md`/`README.md` always; selected base docs), `CHANGELOG.md`, `LICENSE`, `.gitignore`, OpenCode config, CI workflow and `package.json` patch.
    - `Installing dependencies`: `pnpm install --no-frozen-lockfile`, optional runtime extras (`clsx`, `tailwind-merge`), dev tooling with plain `pnpm add -D` (standard ranges), then `prepare: "husky"`.
    - `Configuring workspace`: write `pnpm-workspace.yaml` with `minimumReleaseAge: 10080` and generated excludes, then format with Biome.
    - `Initializing Git`: `git init`, `git branch -M main`, `pnpm exec husky`.
@@ -60,7 +60,7 @@ Any failure removes the generated directory only when everything in it was creat
 
 The red lines between what the CLI owns and what the user owns are deliberate:
 
-- **Fixed base:** TypeScript, Tailwind CSS v4, Biome, Vitest + Testing Library + jsdom, Playwright (config, smoke e2e, script, CI browser steps), Husky + Commitlint, `.opencode/opencode.json`, `.env.example`, `.editorconfig`, `.gitignore`, minimal English documentation templates, `CHANGELOG.md`, CI workflow, chosen license and holder.
+- **Fixed base:** TypeScript, Tailwind CSS v4, Biome, Vitest + Testing Library + jsdom, Playwright (config, smoke e2e, script, CI browser steps), Husky + Commitlint, `.opencode/opencode.json`, `.env.example`, `.gitignore`, minimal English documentation templates (`AGENTS.md` notice and `README.md`), `CHANGELOG.md`, CI workflow, chosen license and holder. Optional base files (`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md`, `.editorconfig`) are selected in the base-files prompt and all selected by default.
 - **Opt-in extras:** shadcn (`components.json`, `cn()`, standard aliases, `clsx` + `tailwind-merge`); Raulmoracode registry (registry URL, `@components/*`/`@lib/*`/`@hooks/*` aliases, scope excluded from the release-age gate); Raulmoracode theme (requires registry; applies `@raulmoracode/theme`, adds `tw-animate-css`).
 - **Optional GitHub:** without a URL the project is local-only (`main` + initial commit); with a URL the CLI sets `origin`, checks for divergent commits and pushes without ever using `--force`. No GitHub CLI, tokens or branch protection setup are involved.
 - **No version anchors:** official generator pins are preserved; CLI-added packages use standard pnpm ranges; `pnpm-lock.yaml` is kept and there is no CLI-owned project metadata in the generated repository.

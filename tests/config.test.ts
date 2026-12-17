@@ -1,4 +1,10 @@
 import { describe, expect, it } from "vitest";
+import {
+  BASE_DOC_IDS,
+  BASE_DOC_OPTIONS,
+  DEFAULT_BASE_DOCS,
+  selectedBaseDocFiles,
+} from "../src/config/base-docs.js";
 import { biomeConfig } from "../src/config/biome.js";
 import { changelogMd } from "../src/config/changelog.js";
 import { CI_VALIDATE_JOB, ciWorkflowYaml } from "../src/config/ci.js";
@@ -693,5 +699,69 @@ describe("pnpm workspace", () => {
         },
       }),
     ).toEqual(["good@1.2.3"]);
+  });
+});
+
+describe("base docs selection", () => {
+  it("offers the five optional base files in order", () => {
+    expect(BASE_DOC_IDS).toEqual([
+      "codeOfConduct",
+      "contributing",
+      "security",
+      "architecture",
+      "editorconfig",
+    ]);
+    expect(BASE_DOC_OPTIONS.map((option) => option.file)).toEqual([
+      "CODE_OF_CONDUCT.md",
+      "CONTRIBUTING.md",
+      "SECURITY.md",
+      "ARCHITECTURE.md",
+      ".editorconfig",
+    ]);
+    expect(BASE_DOC_OPTIONS.map((option) => option.label)).toEqual([
+      "CODE_OF_CONDUCT.md",
+      "CONTRIBUTING.md",
+      "SECURITY.md",
+      "ARCHITECTURE.md",
+      ".editorconfig",
+    ]);
+  });
+
+  it("selects all base files by default", () => {
+    expect(DEFAULT_BASE_DOCS).toEqual({
+      codeOfConduct: true,
+      contributing: true,
+      security: true,
+      architecture: true,
+      editorconfig: true,
+    });
+    expect(selectedBaseDocFiles(DEFAULT_BASE_DOCS)).toEqual([
+      "CODE_OF_CONDUCT.md",
+      "CONTRIBUTING.md",
+      "SECURITY.md",
+      "ARCHITECTURE.md",
+      ".editorconfig",
+    ]);
+  });
+
+  it("returns only the selected files", () => {
+    expect(
+      selectedBaseDocFiles({
+        codeOfConduct: false,
+        contributing: true,
+        security: false,
+        architecture: true,
+        editorconfig: false,
+      }),
+    ).toEqual(["CONTRIBUTING.md", "ARCHITECTURE.md"]);
+    expect(
+      selectedBaseDocFiles({
+        codeOfConduct: false,
+        contributing: false,
+        security: false,
+        architecture: false,
+        editorconfig: false,
+      }),
+    ).toEqual([]);
   });
 });

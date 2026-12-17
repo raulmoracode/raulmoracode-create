@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   answers: [] as string[],
   selectAnswers: [] as string[],
   extras: [] as string[],
+  baseDocs: [] as string[],
   confirmAnswers: [] as boolean[],
   confirmCalls: [] as string[][],
   taskTitles: [] as string[],
@@ -52,7 +53,12 @@ vi.mock("@clack/prompts", () => ({
     },
   ),
   select: vi.fn(async () => state.selectAnswers.shift() ?? "MIT"),
-  multiselect: vi.fn(async () => [...state.extras]),
+  multiselect: vi.fn(async (options?: { message?: string }) => {
+    if (options?.message?.includes("base files")) {
+      return [...state.baseDocs];
+    }
+    return [...state.extras];
+  }),
   text: vi.fn(async () => state.answers.shift() ?? ""),
   confirm: vi.fn(async () => {
     state.confirmCalls.push(
@@ -72,6 +78,7 @@ import {
   text as promptText,
 } from "@clack/prompts";
 import { run } from "../src/cli/run.js";
+import { BASE_DOC_IDS } from "../src/config/base-docs.js";
 import { ExecError } from "../src/utils/exec.js";
 
 const OPEN_COMMANDS = new Set([
@@ -163,11 +170,13 @@ function setupScenario(options: {
   answers: string[];
   selectAnswers: string[];
   extras?: string[];
+  baseDocs?: string[];
   confirmAnswers: boolean[];
 }): void {
   state.answers = [...options.answers];
   state.selectAnswers = [...options.selectAnswers];
   state.extras = [...(options.extras ?? [])];
+  state.baseDocs = [...(options.baseDocs ?? BASE_DOC_IDS)];
   state.confirmAnswers = [...options.confirmAnswers];
   state.confirmCalls = [];
   state.taskTitles = [];
@@ -398,6 +407,35 @@ describe("run() flow", () => {
             warning.includes("opencode"),
         ),
       ).toBe(true);
+    },
+  );
+});
+
+describe("run() base docs selection", () => {
+  itNode24(
+    "writes only the selected optional base files and always writes AGENTS and README",
+    async () => {
+      setupScenario({
+        answers: ["demo-docs", "", "Jane Doe"],
+        selectAnswers: ["vite", "MIT"],
+        baseDocs: ["contributing", "editorconfig"],
+        confirmAnswers: [false, false],
+      });
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+
+      await run({ verbose: false });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      const projectDir = resolve(workDir, "demo-docs");
+      expect(existsSync(join(projectDir, "AGENTS.md"))).toBe(true);
+      expect(existsSync(join(projectDir, "README.md"))).toBe(true);
+      expect(existsSync(join(projectDir, "CONTRIBUTING.md"))).toBe(true);
+      expect(existsSync(join(projectDir, ".editorconfig"))).toBe(true);
+      expect(existsSync(join(projectDir, "CODE_OF_CONDUCT.md"))).toBe(false);
+      expect(existsSync(join(projectDir, "SECURITY.md"))).toBe(false);
+      expect(existsSync(join(projectDir, "ARCHITECTURE.md"))).toBe(false);
     },
   );
 });
