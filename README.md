@@ -46,6 +46,19 @@ raulmoracode-create --version   # show the installed version (-V)
 
 The CLI is creation-only and works from any directory. Unknown arguments are ignored.
 
+### AI agents (non-interactive)
+
+AI coding agents can skip all prompts with `--yes` and explicit flags. The `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog (`https://raulmoracode.github.io/raulmoracode-skills/`), not in this package.
+
+```bash
+raulmoracode-create --yes --framework vite --name my-app \
+  --license MIT --holder "Jane Doe" --no-open
+```
+
+- `--yes` (`-y`): never prompt; defaults are `vite`, no GitHub URL, no extras, all base files, `MIT`, no openings. It requires `--name` and, unless `--license None`, `--holder`.
+- Agent flags: `--framework <vite|next>`, `--name <project>`, `--github <url>`, `--extras <shadcn,registry,theme|none>`, `--base-docs <ids|none>`, `--license <MIT|Apache-2.0|BSD-3-Clause|GPL-3.0|Proprietary|None>`, `--holder <name>`, `--no-open`.
+- Any supplied flag skips its prompt; remaining values still prompt unless `--yes` is used. Invalid flags fail in English before writing anything.
+
 ### Prompt flow
 
 All prompts are in English. The order is:

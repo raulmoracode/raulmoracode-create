@@ -85,7 +85,8 @@ Repository workflows:
 ```text
 src/
 ├── index.ts            # entry point: shebang + parseArgs/help/version + run({verbose}) + catch
-├── cli/                # args.ts (flags, VERSION, help), output.ts (Clack output), run.ts (orchestrator)
+├── cli/                # args.ts (flags, VERSION, help), options.ts (agent flag parsers),
+│                       # output.ts (Clack output), run.ts (orchestrator)
 ├── prompts/            # ALL user interaction lives here (Clack): framework, project, github,
 │                       # extras, base-docs, license, open, cancel
 ├── frameworks/         # Vite vs Next differences behind ProjectFramework (types/index/vite/next)
@@ -166,7 +167,7 @@ user.name` and `user.email`, both non-empty). Missing/unparsable failures throw
 `PreflightError` with actionable English instructions. There is no token/GitHub
 CLI check.
 
-**Prompt order (all English):**
+**Prompt order (all English; any prompt is skipped when its flag is supplied, and `--yes` skips all prompts using defaults):**
 
 1. `promptFramework()` — React + Vite (`vite`, default) or Next.js (`next`).
 2. `promptProjectName()` — validated with `validateProjectName` (trimmed).
@@ -185,6 +186,8 @@ CLI check.
    `BSD-3-Clause`, `GPL-3.0`, `Proprietary` (`UNLICENSED`), `None`.
 7. `promptLicenseHolder()` — only when the license is not `none`; required
    non-blank text, no default (placeholder `Your name`).
+
+**Agent / non-interactive flags (`cli/options.ts`):** `parseFlagInputs` validates `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license` and `--holder` before any prompt or write, mapping them to the same pure types as the prompts. `--yes` (`-y`) requires `--name` and, unless the license is `none`, `--holder`; defaults are `vite`, no GitHub URL, `NO_EXTRAS`, `DEFAULT_BASE_DOCS`, `MIT` and no openings. `--no-open` skips both open prompts in interactive mode too. The `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog, not in this repository or its npm tarball.
 
 **Destination (`checkDestination`):** resolves `<cwd>/<name>`. If it exists and
 is empty, `removeEmptyDir` removes it and marks `reusedEmptyDir: true` (the dir
@@ -475,6 +478,7 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
   `dependencies`. `pnpm build` runs `tsdown`; `pnpm typecheck` runs `tsc
   --noEmit` because tsdown does not typecheck. CI and publish workflows run
   `pnpm typecheck` before tests/build.
+- **Agent Skill:** the `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog, not in this repository or its npm tarball, and documents the non-interactive flags, defaults, errors and generated output for AI assistants (modeled on Rattail's Agent Skills approach). Keep the catalog skill and `helpText()` in sync when flags change.
 - **Version identity:** `VERSION` in `src/cli/args.ts` is read at runtime from
   `package.json` via `createRequire` (do not hardcode a version in source). It
   tries `../../package.json` (source/tests: `src/cli` → repo root) and then
@@ -494,9 +498,10 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
 | `install.test.ts` | `installDependencies` with mocked `exec`: `install --no-frozen-lockfile` → optional `add` runtime (`clsx`, `tailwind-merge` only with shadcn) → `add -D` base tools + framework Tailwind deps (+ `tw-animate-css` only with theme), `cwd`/`verbose`, bare package names without version suffixes or duplicates, empty runtime add skipped |
 | `package-metadata.test.ts` | repo `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, `main`/`exports`, shipped files `dist`, `README.md`, `LICENSE`, `engines` node `>=24`, `packageManager` `pnpm@12.6.0`, MIT license and scripts (`build: tsdown`, `typecheck: tsc --noEmit`), no runtime dependencies, exact devDependency pins (`tsdown`, `@clack/prompts`, `mri`, `picocolors`, `tinyexec`), public npmjs publish config |
 | `build-config.test.ts` | `tsdown.config.ts`: single `src/index.ts` entry, ESM/node/node24, `dist`, clean, no dts, minified, `.js` extension (`fixedExtension: false`), `onlyBundle: false`; `package.json` build/typecheck scripts and exact `tsdown` devDependency with no runtime dependencies |
-| `args.test.ts` | `parseArgs` defaults/flags/combined/unknown and removed arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents only creation and options; `printHelp` writes help to stdout |
+| `args.test.ts` | `parseArgs` defaults/flags/combined/agent flags (`--yes`/`-y`, `--no-open`, `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder`)/unknown and positional arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents interactive and agent options; `printHelp` writes help to stdout |
+| `options.test.ts` | pure agent flag parsers: framework, project name, optional GitHub URL, extras (none/empty/cascade/unknown), base docs (ids/file aliases/none/unknown), license aliases/invalid, holder trim/blank, `parseFlagInputs` mapping and `--yes` requirements (`--name`, `--holder` unless license `None`) |
 | `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: framework options/English message/reject unknown; project name trim/validation; GitHub URL empty accepted and normalized/validated; six license choices with MIT default/reject unknown; holder prompt no default, placeholder `Your name`, blank rejected; extras options with nothing preselected and cascade notes; base-docs multiselect with all preselected, partial selection and none; both open confirmations with Yes default and English messages |
-| `flow.test.ts` | full `run()` with mocked Clack/`exec`: task titles; both confirmations collected before any opening process then VS Code + OpenCode opened; local-only run has no remote/`ls-remote`/push and no homepage/repository; license `none` skips holder prompt and omits `LICENSE`/`license`/`author`; GitHub URL adds remote/push tasks and `homepage`/`repository`; opening failures warn in English and the run still succeeds; base-docs selection writes only selected optional files and always AGENTS/README |
+| `flow.test.ts` | full `run()` with mocked Clack/`exec`: task titles; both confirmations collected before any opening process then VS Code + OpenCode opened; local-only run has no remote/`ls-remote`/push and no homepage/repository; license `none` skips holder prompt and omits `LICENSE`/`license`/`author`; GitHub URL adds remote/push tasks and `homepage`/`repository`; opening failures warn in English and the run still succeeds; base-docs selection writes only selected optional files and always AGENTS/README; non-interactive `--yes` runs without prompts using flags/defaults, requires `--name`/`--holder`, allows `--license None`; `--no-open` skips open prompts; individual flags skip only their prompts |
 | `recovery.test.ts` | `shouldRemoveProjectDir` decision table (all non-push tasks true, push false, null false); `run()` integration: mid-task failure removes the generated dir and exits 1; pre-task failure restores a reused empty dir and exits 1 |
 | `error-handling.test.ts` | mocked `exec`: spawn errors for pnpm/git produce `ExecError`, non-zero exit carries code/stderr; `remoteHasDivergentCommits` for divergent/ancestor/missing remote/same commit cases; `PreflightError` message; invalid GitHub URL rejected before execution; `REMOTE_CONFLICT_MESSAGE` asks to review without destructive push |
 | `git.test.ts` | git arg builders (`init`, `branch -M main`, `remote add origin`, `add .`, `commit -m`, `push -u origin main` without force); real Git integration in temp dirs: init on `main`, remote add, initial commit message, push to a bare repo |
@@ -538,7 +543,8 @@ when behavior changes.
    `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`,
    `docs/RELEASING.md` and `CHANGELOG.md` consistent with the code and the
    release policy; document notable user-facing changes under `## [Unreleased]`
-   in `CHANGELOG.md`.
+   in `CHANGELOG.md`. When CLI flags change, update `helpText()` and the
+   `raulmoracode-create` skill in the `raulmoracode-skills` catalog.
 8. When done, report: what changed, files, validation performed, and remaining
    limitations.
 

@@ -6,17 +6,21 @@ import { helpText, parseArgs, printHelp, VERSION } from "../src/cli/args.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
+const defaults = {
+  help: false,
+  version: false,
+  verbose: false,
+  yes: false,
+  noOpen: false,
+};
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 describe("parseArgs", () => {
   it("defaults to an interactive run without flags", () => {
-    expect(parseArgs([])).toEqual({
-      help: false,
-      version: false,
-      verbose: false,
-    });
+    expect(parseArgs([])).toEqual(defaults);
   });
 
   it("detects --verbose", () => {
@@ -34,28 +38,59 @@ describe("parseArgs", () => {
     expect(parseArgs(["-v"]).version).toBe(false);
   });
 
+  it("detects --yes, -y and --no-open", () => {
+    expect(parseArgs(["--yes"])).toEqual({ ...defaults, yes: true });
+    expect(parseArgs(["-y"])).toEqual({ ...defaults, yes: true });
+    expect(parseArgs(["--no-open"])).toEqual({ ...defaults, noOpen: true });
+  });
+
+  it("parses agent flags with values", () => {
+    expect(
+      parseArgs([
+        "--framework",
+        "next",
+        "--name",
+        "my-app",
+        "--github",
+        "https://github.com/raulmoracode/my-app",
+        "--extras",
+        "shadcn,theme",
+        "--base-docs",
+        "contributing,editorconfig",
+        "--license",
+        "MIT",
+        "--holder",
+        "Jane Doe",
+      ]),
+    ).toEqual({
+      ...defaults,
+      framework: "next",
+      name: "my-app",
+      github: "https://github.com/raulmoracode/my-app",
+      extras: "shadcn,theme",
+      baseDocs: "contributing,editorconfig",
+      license: "MIT",
+      holder: "Jane Doe",
+    });
+  });
+
   it("combines flags", () => {
     expect(parseArgs(["--verbose", "--help"])).toEqual({
+      ...defaults,
       help: true,
-      version: false,
       verbose: true,
     });
   });
 
   it("ignores positional arguments", () => {
     expect(parseArgs(["something", "--verbose"])).toEqual({
-      help: false,
-      version: false,
+      ...defaults,
       verbose: true,
     });
   });
 
   it("ignores unknown flags", () => {
-    expect(parseArgs(["--whatever"])).toEqual({
-      help: false,
-      version: false,
-      verbose: false,
-    });
+    expect(parseArgs(["--whatever"])).toEqual(defaults);
   });
 });
 
@@ -70,13 +105,28 @@ describe("help and version output", () => {
     expect(source).toContain("package.json");
   });
 
-  it("help text documents only the creation command and its options", () => {
+  it("help text documents creation, interactive and agent options", () => {
     const text = helpText();
     expect(text).toContain("Usage:");
     expect(text).toContain("raulmoracode-create [options]");
-    expect(text).toContain("--verbose");
-    expect(text).toContain("--help");
-    expect(text).toContain("--version");
+    for (const flag of [
+      "--verbose",
+      "--yes",
+      "-y",
+      "--no-open",
+      "--framework",
+      "--name",
+      "--github",
+      "--extras",
+      "--base-docs",
+      "--license",
+      "--holder",
+      "--help",
+      "--version",
+    ]) {
+      expect(text, flag).toContain(flag);
+    }
+    expect(text).toContain("--yes --name my-app --framework next");
     expect(text).toContain(VERSION);
     expect(text).not.toContain("Commands:");
   });

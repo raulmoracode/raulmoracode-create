@@ -14,7 +14,7 @@ if (args.version) {
   process.exit(0);
 }
 
-run({ verbose: args.verbose }).catch((error: unknown) => {
+run({ verbose: args.verbose, cli: args }).catch((error: unknown) => {
   console.error(error);
   process.exit(1);
 });

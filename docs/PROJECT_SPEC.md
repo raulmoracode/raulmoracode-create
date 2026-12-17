@@ -52,9 +52,10 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 ├── src/
 │   ├── index.ts                    # entry point: shebang + parseArgs/help/version + run({verbose}) + catch
 │   ├── cli/
-│   │   ├── args.ts                 # VERSION (from package.json), parseArgs, helpText, printHelp
+│   │   ├── args.ts                 # VERSION (from package.json), parseArgs (mri), helpText, printHelp
+│   │   ├── options.ts              # pure agent flag parsers + parseFlagInputs validation
 │   │   ├── output.ts               # Clack output helpers and summary
-│   │   └── run.ts                  # orchestrator: preflights, prompts, tasks, openings, error cleanup
+│   │   └── run.ts                  # orchestrator: preflights, prompts/flags, tasks, openings, error cleanup
 │   ├── prompts/
 │   │   ├── base-docs.ts            # optional base files multiselect
 │   │   ├── cancel.ts               # cancellation guard (Operation cancelled., exit 0)
@@ -164,7 +165,7 @@ import { run } from "./cli/run.js";
 
 - `VERSION`: read at runtime from `package.json` using `createRequire(import.meta.url)`, trying `../../package.json` (source/tests: `src/cli` → repo root) then `../package.json` (bundled `dist/index.js` → package root). It is the single source of truth; source code must not hardcode a version string. Tests enforce agreement with `package.json`.
 - `CliArgs`: `{ help: boolean; version: boolean; verbose: boolean }`.
-- `parseArgs(argv)`: uses `mri` with boolean flags `help`, `version`, `verbose` and aliases `h` → `help`, `V` → `version`; recognizes `--help`/`-h`, `--version`/`-V` and `--verbose`; ignores unknown flags and any positional arguments (`-v` is not an alias).
+- `parseArgs(argv)`: uses `mri` with boolean flags `help`, `version`, `verbose`, `yes`, `y`, `open` (so `--no-open` sets `open: false` → `noOpen: true`), string flags `framework`, `name`, `github`, `extras`, `base-docs`, `license`, `holder`, and aliases `h` → `help`, `V` → `version`, `y` → `yes`; recognizes `--help`/`-h`, `--version`/`-V`, `--verbose`, `--yes`/`-y`, `--no-open` and the agent flags; ignores unknown flags and any positional arguments (`-v` is not an alias). Returns `{ help, version, verbose, yes, noOpen }` plus defined optional string flags (`framework`, `name`, `github`, `extras`, `baseDocs`, `license`, `holder`).
 - `helpText()`: English creation-only help (section headings highlighted with `picocolors` when color is supported):
   - `raulmoracode-create v<VERSION> — scaffolds React + Vite / Next.js projects.`
   - `Usage: raulmoracode-create [options]`
@@ -210,11 +211,18 @@ Internal helpers:
 - `checkDestination(projectName)`: `<cwd>/<name>`; existing empty dir is removed with `removeEmptyDir` and marked reused; existing non-empty dir throws `PreflightError` and never deletes anything.
 - `checkRemoteAccess(githubUrl, verbose)`: `git ls-remote <url>`; failure throws `PreflightError` explaining URL/network/credentials.
 
+### 4.5 `src/cli/options.ts`
+
+Pure flag parsing/validation used by `run.ts` (no I/O, no Clack):
+
+- `parseFrameworkFlag`, `parseProjectNameFlag`, `parseGitHubUrlFlag`, `parseExtrasFlag` (comma list or `none`/empty, cascade notes via `resolveExtrasSelection`), `parseBaseDocsFlag` (ids or file-name aliases or `none`/empty), `parseLicenseFlag` (case-insensitive aliases, `Proprietary`/`UNLICENSED` → `UNLICENSED`, `None` → `none`), `parseHolderFlag` (trim + non-blank).
+- `parseFlagInputs(cli)` validates every supplied flag and returns `FlagInputs`. With `--yes` it requires `--name` and, unless the license resolves to `none`, `--holder`, throwing clear English errors before any prompt or write.
+
 ---
 
 ## 5. Prompts layer (`src/prompts/`)
 
-All use `@clack/prompts` and run through `ensureNotCancelled` (`prompts/cancel.ts`), which on `isCancel(value)` logs `cancel("Operation cancelled.")` and calls `process.exit(0)`.
+All use `@clack/prompts` and run through `ensureNotCancelled` (`prompts/cancel.ts`), which on `isCancel(value)` logs `cancel("Operation cancelled.")` and calls `process.exit(0)`. `run.ts` only calls a prompt when its flag is absent; with `--yes` no prompt is called (defaults: `vite`, empty GitHub URL, `NO_EXTRAS`, `DEFAULT_BASE_DOCS`, `MIT`, no holder when `none`, no openings).
 
 | File | Function | Behavior |
 |---|---|---|
@@ -403,7 +411,7 @@ Functions: `pathExists`, `isDirectory`, `isDirectoryEmpty`, `listDirEntries`, `e
 1. `raulmoracode-create [options]` → `parseArgs`; `--help`/`--version` print and exit 0; otherwise `run({ verbose })`.
 2. `intro("Raulmoracode Create")`.
 3. Preflight: Node `>=24` → `pnpm --version` (existence only, no major gate) → `git --version` → `git config --get user.name` + `git config --get user.email`.
-4. Prompts in order: framework → project name → optional GitHub URL → extras multiselect (cascade notes logged via `showInfo`) → base files multiselect (all preselected) → license → license holder (skipped when `None`).
+4. Prompts in order: framework → project name → optional GitHub URL → extras multiselect (cascade notes logged via `showInfo`) → base files multiselect (all preselected) → license → license holder (skipped when `None`). Any supplied flag skips its prompt; `--yes` skips all prompts using defaults and requires `--name` and (unless `None`) `--holder`. `parseFlagInputs` runs before preflights so invalid flags fail fast.
 5. Destination check: `<cwd>/<name>`; existing non-empty dir aborts; existing empty dir is removed and later restored on pre-task failure.
 6. If a GitHub URL was provided: `git ls-remote <url>` access check.
 7. `getFramework(frameworkId)`; Clack `tasks([...])`:
@@ -416,7 +424,7 @@ Functions: `pathExists`, `isDirectory`, `isDirectoryEmpty`, `listDirEntries`, `e
    - **Creating initial commit**: `createCommit`.
    - Optional **Pushing to GitHub**: `remoteHasDivergentCommits` (throws `REMOTE_CONFLICT_MESSAGE` if divergent) → `push`.
 8. `showSummary` with framework label, license display name, holder (or omitted), local path, GitHub URL (if any), extras labels (or `none`).
-9. `promptOpenInVscode()` then `promptOpenInOpencode()`; both answers are collected before any opening. If yes: `openInVsCode` (`code -n <projectDir>`) and/or `openInOpencode` (terminal command); warning strings are printed with `showWarning`.
+9. Unless `--no-open` or `--yes`: `promptOpenInVscode()` then `promptOpenInOpencode()`; both answers are collected before any opening. If yes: `openInVsCode` (`code -n <projectDir>`) and/or `openInOpencode` (terminal command); warning strings are printed with `showWarning`.
 10. `showFarewell()` (`Happy coding!`).
 11. Error path: cleanup decision via `shouldRemoveProjectDir`; `removeIfExists` when true; restore reused empty dir when failing before tasks; `log.error`; warning with retry or manual `git -C "./<name>" push -u origin main` after a push failure; `process.exit(1)` (or `130` for `SIGINT`/`SIGTERM`). Clack prompt cancellation logs `Operation cancelled.` and exits 0.
 
@@ -574,7 +582,7 @@ E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 | `e2e-scheduled-workflow.test.ts` | `.github/workflows/e2e-scheduled.yml`: step order, weekly schedule + `workflow_dispatch` only (no push/PR), read-only permissions, `[vite, next]` matrix with `fail-fast: false`, Node 24 + pnpm cache, frozen install, E2E command with matrix `E2E_FRAMEWORK`, observe-only (no updates/pushes/secrets) |
 | `error-handling.test.ts` | Mocked `exec`: pnpm/git missing binary spawn errors, non-zero exit `ExecError` code/stderr; `remoteHasDivergentCommits` divergent/ancestor/no-branch/same cases; `PreflightError` message; invalid GitHub URLs rejected; `REMOTE_CONFLICT_MESSAGE` asks for review without destructive push |
 | `exec.test.ts` | Real `exec` through tinyexec: stdout, non-zero rejection, stderr, missing binary `spawnError`, `cwd`, args-array without interpolation; per-platform `resolveCommand`; `formatCommand` |
-| `flow.test.ts` | Full `run()` with mocked Clack/`exec` (Node 24): task titles; both open confirmations resolved before any opening process, then VS Code and OpenCode commands run; local-only run has no remote/`ls-remote`/push and omits homepage/repository; package author/license/LICENSE and README without GitHub link; license `none` skips holder prompt, omits LICENSE/license/author and does not open when both answers are No; GitHub URL adds remote/push tasks, `ls-remote`, `remote add`, `push -u`, homepage/repository; missing/failed openings warn in English and the run succeeds; base-docs selection writes only selected optional files and always AGENTS/README |
+| `flow.test.ts` | Full `run()` with mocked Clack/`exec` (Node 24): task titles; both open confirmations resolved before any opening process, then VS Code and OpenCode commands run; local-only run has no remote/`ls-remote`/push and omits homepage/repository; package author/license/LICENSE and README without GitHub link; license `none` skips holder prompt, omits LICENSE/license/author and does not open when both answers are No; GitHub URL adds remote/push tasks, `ls-remote`, `remote add`, `push -u`, homepage/repository; missing/failed openings warn in English and the run succeeds; base-docs selection writes only selected optional files and always AGENTS/README; non-interactive `--yes` runs without prompts using flags/defaults, requires `--name`/`--holder`, allows `--license None`; `--no-open` skips open prompts; individual flags skip only their prompts |
 | `frameworks.test.ts` | Framework registry/labels; vite scaffold command (`create-vite@9.2.1`, `--template react-ts`) and next scaffold command (`create-next-app@16.3.6` flags); exact scripts per framework; removal patterns; components options; Tailwind dev deps; `configureTailwind`; `configureStarter` cleanup/starter files and Vite alias preservation |
 | `generators.test.ts` | Each `configure*` against temp dirs: Biome + tooling file removal, `formatProject` cwd, changelog, CI, env example, editorconfig, gitignore merge/idempotency, executable hooks + commitlint, OpenCode, testing, Playwright per framework, shadcn/components/aliases (incl. merging/preserving paths), theme command + cleanup + alias restore, workspace excludes/fallback, `patchPackageJson` (metadata, scripts, license, license none, preservation, removals), `configureHuskyPrepare`, dependency lists, `writeProjectLicense` per license/deletion, six docs files |
 | `git.test.ts` | Pure git arg builders (`init`, `branch -M main`, `remote add origin`, `add .`, commit message, `push -u origin main` without force); real Git integration in temp dirs: init on `main`, remote add, initial commit message, push to a bare repo |
@@ -626,6 +634,7 @@ Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override exe
 - **English everywhere:** CLI messages/prompts/help/errors/warnings and all generated docs are English permanently.
 - **Best-effort openings after both confirmations:** neither editor/terminal opens until both confirmations are answered; failures only warn and never fail creation.
 - **Safe destination handling:** never deletes non-empty user directories; empty directories are reused and restored on pre-task failure; incomplete projects created by this run are removed on failure; push failures keep the complete local project.
+- **AI-agent friendly:** non-interactive `--yes`/`-y` plus `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder` and `--no-open` flags, validated by pure `cli/options.ts` before any write; the `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog, not in this repository or npm tarball. Modeled on Rattail's Agent Skills approach.
 - **Bundled build:** `tsdown` 0.23.10 (Rolldown 1.5.1) bundles `src/index.ts` into a single minified executable `dist/index.js` (`format: esm`, `platform: node`, `target: node24`, `outDir: dist`, `clean: true`, `dts: false`, `minify: true`, `fixedExtension: false`, `deps.onlyBundle: false`). `@clack/prompts`, `mri`, `picocolors` and `tinyexec` are devDependencies bundled into the output, so the published package has zero runtime dependencies. `tsdown` does not typecheck, so `pnpm typecheck` (`tsc --noEmit`) runs in CI and the publish workflow. Observed build: one 122.49 kB file (gzip 42.16 kB) in ~64 ms, shebang preserved and executable bit set.
 - **Verified tool details:**
   - `create-vite@8.3.1` does not exist; `create-vite@9.2.1` is used (Vite 8 line) and its pins are preserved.
