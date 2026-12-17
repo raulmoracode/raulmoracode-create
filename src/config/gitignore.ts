@@ -1,8 +1,6 @@
 /**
- * Entries every generated `.gitignore` has to carry. Project creation
- * (`augmentGitignore`) and the `upgrade` migration merge from this single
- * list, so a project scaffolded today and one upgraded from an older CLI end
- * up with the same entries.
+ * Entries every generated `.gitignore` has to carry. `augmentGitignore`
+ * merges them into the scaffold's `.gitignore`.
  */
 export const REQUIRED_GITIGNORE_ENTRIES = [
   "node_modules",

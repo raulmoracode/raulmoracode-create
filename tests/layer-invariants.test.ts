@@ -22,49 +22,6 @@ const PROCESS_SPECIFIERS = new Set([
 const FILESYSTEM_MODULE = "utils/filesystem";
 const EXEC_MODULE = "utils/exec";
 
-/**
- * `upgrade/` modules that are pure CONTRACT: they only read and write
- * strings/objects, so they are unit-testable without a disk, a process or
- * Clack. A new module lands here by default.
- */
-const PURE_UPGRADE_MODULES = [
-  "upgrade/adopt",
-  "upgrade/managed-files",
-  "upgrade/manifest",
-  "upgrade/migrations/index",
-  "upgrade/notes",
-  "upgrade/package-json",
-  "upgrade/plan",
-  "upgrade/pr-body",
-  "upgrade/report",
-  "upgrade/template-snapshot",
-  "upgrade/types",
-  "upgrade/version",
-];
-
-/**
- * `upgrade/` modules that are ORCHESTRATION: they legitimately read and write
- * the project and spawn `git`/`pnpm`/`pnpm exec biome`. They may only do it
- * through `utils/filesystem` and `utils/exec`.
- */
-const EFFECTFUL_UPGRADE_MODULES = [
-  "upgrade/apply",
-  "upgrade/migrations/gitignore",
-  "upgrade/migrations/readme",
-  "upgrade/migrations/remove-pull-request-template",
-  "upgrade/migrations/site-config",
-  "upgrade/migrations/support",
-  "upgrade/migrations/vscode-settings",
-  "upgrade/preflight",
-  "upgrade/state",
-];
-
-const UPGRADE_FORBIDDEN_EXTERNAL = [
-  CLACK,
-  ...FS_SPECIFIERS,
-  ...PROCESS_SPECIFIERS,
-];
-
 interface ModuleInfo {
   /** POSIX path relative to `src/`, without extension: `utils/exec`. */
   path: string;
@@ -239,10 +196,9 @@ beforeAll(async () => {
 describe("layer invariants (AGENTS.md §3)", () => {
   describe("the import scanner", () => {
     it("reads every module under src/ and its specifiers", () => {
-      expect(modules.length).toBeGreaterThan(50);
+      expect(modules.length).toBeGreaterThan(30);
       expect(byPath("index")).toBeDefined();
       expect(byPath("utils/filesystem")).toBeDefined();
-      expect(byPath("upgrade/apply")).toBeDefined();
       expect(
         matchesAnySet(
           byPath("utils/exec") ?? emptyModule(),
@@ -379,24 +335,7 @@ describe("layer invariants (AGENTS.md §3)", () => {
     });
   });
 
-  describe("git/ and github/", () => {
-    it("never import each other", () => {
-      const violations = [...layerFiles("git"), ...layerFiles("github")]
-        .filter((module) => {
-          const other = module.layer === "git" ? "github" : "git";
-          return module.internal.some((target) => layerOf(target) === other);
-        })
-        .map(
-          (module) =>
-            `src/${module.path}.ts imports ${quote(module.internal.filter((target) => layerOf(target) === (module.layer === "git" ? "github" : "git")))}`,
-        );
-      assertNone(
-        violations,
-        "`github/` wraps the gh CLI and `git/` wraps git; neither one knows about the other.",
-        "compose the two in src/cli/ (the orchestrator) instead of inside the wrapper.",
-      );
-    });
-
+  describe("git/", () => {
     it("keeps Husky and Commitlint out of git/", () => {
       const husky = ["config/husky", "config/commitlint"];
       const violations = layerFiles("git")
@@ -411,110 +350,6 @@ describe("layer invariants (AGENTS.md §3)", () => {
         violations,
         "`git/` contains no Husky or Commitlint logic.",
         "activate Husky from src/cli/run.ts with exec(); `git/` only knows git.",
-      );
-    });
-  });
-
-  describe("upgrade/", () => {
-    it("classifies every module as contract or orchestration", () => {
-      const upgradeModules = modules
-        .map((module) => module.path)
-        .filter((path) => path.startsWith("upgrade/"))
-        .sort();
-      const classified = [
-        ...PURE_UPGRADE_MODULES,
-        ...EFFECTFUL_UPGRADE_MODULES,
-      ];
-      expect(
-        sorted(classified.filter((path) => classified.includes(path))),
-      ).toEqual(sorted(classified));
-      expect(
-        PURE_UPGRADE_MODULES.filter((path) =>
-          EFFECTFUL_UPGRADE_MODULES.includes(path),
-        ),
-      ).toEqual([]);
-      expect(sorted(upgradeModules)).toEqual(sorted(classified));
-    });
-
-    it("never imports Clack", () => {
-      const violations = modules
-        .filter((module) => module.path.startsWith("upgrade/"))
-        .filter((module) => matchesAny(module, [CLACK]).length > 0)
-        .map(
-          (module) =>
-            `src/${module.path}.ts imports ${quote(matchesAny(module, [CLACK]))}`,
-        );
-      assertNone(
-        violations,
-        "`upgrade/` takes no Clack.",
-        "return a plain value and let src/cli/upgrade-output.ts (Clack) print it.",
-      );
-    });
-
-    it("never imports from src/cli/ or src/prompts/", () => {
-      const forbidden = ["cli", "prompts"];
-      const violations = modules
-        .filter((module) => module.path.startsWith("upgrade/"))
-        .filter((module) =>
-          module.internal.some((target) => forbidden.includes(layerOf(target))),
-        )
-        .map((module) => {
-          const hits = module.internal.filter((target) =>
-            forbidden.includes(layerOf(target)),
-          );
-          return `src/${module.path}.ts imports ${hits.map((hit) => `src/${hit}.ts`).join(", ")}`;
-        });
-      assertNone(
-        violations,
-        "`upgrade/` never imports `cli/` or `prompts/` (the reverse is fine).",
-        "the dependency has to go the other way: pass the value in from src/cli/upgrade.ts.",
-      );
-    });
-
-    it("keeps its contract modules free of I/O and processes", () => {
-      const violations = modules
-        .filter((module) => PURE_UPGRADE_MODULES.includes(module.path))
-        .filter(
-          (module) =>
-            matchesAny(module, UPGRADE_FORBIDDEN_EXTERNAL).length > 0 ||
-            module.internal.includes(FILESYSTEM_MODULE) ||
-            module.internal.includes(EXEC_MODULE),
-        )
-        .map((module) => {
-          const hits = [
-            ...matchesAny(module, UPGRADE_FORBIDDEN_EXTERNAL),
-            ...[FILESYSTEM_MODULE, EXEC_MODULE].filter((name) =>
-              module.internal.includes(name),
-            ),
-          ];
-          return `src/${module.path}.ts imports ${quote(hits)}`;
-        });
-      assertNone(
-        violations,
-        "the contract modules of `upgrade/` (types, manifest, managed-files, notes, version, package-json, report, plan, pr-body, template-snapshot, migrations/index) are pure: no I/O, no processes, no Clack.",
-        "return strings/objects and leave the write, the spawn and the prompt to the orchestration (state, preflight, apply, migrations/*) or to src/cli/.",
-      );
-    });
-
-    it("routes the I/O and the processes of its orchestration through utils/", () => {
-      const violations = modules
-        .filter((module) => EFFECTFUL_UPGRADE_MODULES.includes(module.path))
-        .filter(
-          (module) =>
-            matchesAnySet(module, FS_SPECIFIERS).length > 0 ||
-            matchesAnySet(module, PROCESS_SPECIFIERS).length > 0,
-        )
-        .map((module) => {
-          const hits = [
-            ...matchesAnySet(module, FS_SPECIFIERS),
-            ...matchesAnySet(module, PROCESS_SPECIFIERS),
-          ];
-          return `src/${module.path}.ts imports ${quote(hits)}`;
-        });
-      assertNone(
-        violations,
-        "the orchestration of `upgrade/` (state, preflight, apply, migrations/*) does use I/O and processes, but only through src/utils/filesystem.ts and src/utils/exec.ts.",
-        "import the helpers from ../../utils/ instead of touching node:fs or child_process.",
       );
     });
   });

@@ -28,7 +28,6 @@ import { configureCi } from "../src/generators/configure-ci.js";
 import { configureDependabot } from "../src/generators/configure-dependabot.js";
 import { configureEnvExample } from "../src/generators/configure-env-example.js";
 import { configureGitHooks } from "../src/generators/configure-git-hooks.js";
-import { configureManifest } from "../src/generators/configure-manifest.js";
 import {
   augmentGitignore,
   configureEditorconfig,
@@ -51,13 +50,6 @@ import {
   themeAddArgs,
 } from "../src/generators/configure-theme.js";
 import { configureVscode } from "../src/generators/configure-vscode.js";
-import {
-  managedDependencyPins,
-  managedFiles,
-} from "../src/upgrade/managed-files.js";
-import { hashContent, parseManifest } from "../src/upgrade/manifest.js";
-import { SNAPSHOT_SELECTIONS } from "../src/upgrade/template-snapshot.js";
-import { MANIFEST_FILE } from "../src/upgrade/types.js";
 import { listDirEntries, writeTextFile } from "../src/utils/filesystem.js";
 
 const tempDirs: string[] = [];
@@ -189,9 +181,6 @@ describe("configureEnvExample", () => {
       const dir = await makeTempDir();
       await configureEnvExample(dir, framework.id);
       const written = await readFromFile(dir, ".env.example");
-      expect(written).toBe(
-        managedFiles(framework.id, FULL_TECH_SELECTION)[".env.example"],
-      );
       expect(written.endsWith("\n")).toBe(true);
     }
   });
@@ -915,17 +904,6 @@ describe("configurePlaywright", () => {
       expect(spec).toContain('from "@playwright/test"');
     }
   });
-
-  it("keeps the config registered as a managed file per framework", async () => {
-    for (const framework of [viteFramework, nextFramework]) {
-      const dir = await makeTempDir();
-      await configurePlaywright(dir, framework);
-      const written = await readFromFile(dir, "playwright.config.ts");
-      expect(written).toBe(
-        managedFiles(framework.id, FULL_TECH_SELECTION)["playwright.config.ts"],
-      );
-    }
-  });
 });
 
 describe("configureGitHooks", () => {
@@ -1109,19 +1087,6 @@ describe("configureDependabot", () => {
     expect(yaml).toContain("versioning-strategy: increase");
     expect(yaml.endsWith("\n")).toBe(true);
   });
-
-  it("keeps the file registered as a managed file for both frameworks", async () => {
-    for (const framework of [viteFramework, nextFramework]) {
-      const dir = await makeTempDir();
-      await configureDependabot(dir);
-      const written = await readFromFile(dir, ".github", "dependabot.yml");
-      expect(written).toBe(
-        managedFiles(framework.id, FULL_TECH_SELECTION)[
-          ".github/dependabot.yml"
-        ],
-      );
-    }
-  });
 });
 
 describe("configureChangelog", () => {
@@ -1134,161 +1099,4 @@ describe("configureChangelog", () => {
     expect(changelog).toContain("### Added");
     expect(changelog.endsWith("\n")).toBe(true);
   });
-});
-
-describe("configureManifest", () => {
-  const ON_DISK: Record<string, string> = {
-    ".nvmrc": "24\n",
-    ".editorconfig": "root = true\n\n[whatever]\nindent_size = 4\n",
-    "AGENTS.md": "# AGENTS.md\n\nReformatted by Biome.\n",
-    ".github/workflows/ci.yml": "name: CI\njobs:  {}\n",
-    "biome.json": '{  "$schema": "x" }\n',
-  };
-
-  async function seedManagedFiles(dir: string, files: Record<string, string>) {
-    for (const [path, content] of Object.entries(files)) {
-      await writeTextFile(join(dir, ...path.split("/")), content);
-    }
-  }
-
-  it("records the identity, the pins and the sha256 of the files on disk", async () => {
-    const dir = await makeTempDir();
-    await seedManagedFiles(dir, ON_DISK);
-
-    const manifest = await configureManifest(dir, {
-      framework: viteFramework,
-      projectName: "my-project",
-      githubUrl: "https://github.com/raulmoracode/my-project",
-      selection: FULL_TECH_SELECTION,
-      cliVersion: "1.0.8",
-    });
-
-    expect(manifest.manifestVersion).toBe(1);
-    expect(manifest.cliVersion).toBe("1.0.8");
-    expect(manifest.framework).toBe("vite");
-    expect(manifest.projectName).toBe("my-project");
-    expect(manifest.githubUrl).toBe(
-      "https://github.com/raulmoracode/my-project",
-    );
-    expect(manifest.selection).toEqual(FULL_TECH_SELECTION);
-    expect(manifest.dependencies).toEqual(
-      managedDependencyPins("vite", FULL_TECH_SELECTION),
-    );
-
-    expect(manifest.files).toEqual({
-      ".editorconfig": hashContent(ON_DISK[".editorconfig"] as string),
-      ".github/workflows/ci.yml": hashContent(
-        ON_DISK[".github/workflows/ci.yml"] as string,
-      ),
-      ".nvmrc": hashContent("24\n"),
-      "AGENTS.md": hashContent(ON_DISK["AGENTS.md"] as string),
-      "biome.json": hashContent(ON_DISK["biome.json"] as string),
-    });
-    const templates = managedFiles("vite", FULL_TECH_SELECTION);
-    for (const [path, content] of Object.entries(ON_DISK)) {
-      expect(manifest.files[path]).toBe(hashContent(content));
-      if (content !== templates[path]) {
-        expect(manifest.files[path], path).not.toBe(
-          hashContent(templates[path] as string),
-        );
-      }
-    }
-    expect(
-      Object.keys(ON_DISK).filter((path) => ON_DISK[path] !== templates[path]),
-    ).toHaveLength(4);
-    for (const missing of [
-      ".husky/pre-commit",
-      ".vscode/settings.json",
-      "components.json",
-      "vitest.config.ts",
-      "vite.config.ts",
-    ]) {
-      expect(manifest.files[missing]).toBeUndefined();
-    }
-  });
-
-  it("writes raulmoracode.json that parses back", async () => {
-    const dir = await makeTempDir();
-    await seedManagedFiles(dir, ON_DISK);
-    const written = await configureManifest(dir, {
-      framework: nextFramework,
-      projectName: "my-project",
-      githubUrl: "https://github.com/raulmoracode/my-project",
-      selection: FULL_TECH_SELECTION,
-      cliVersion: "1.0.8",
-    });
-
-    expect(await listDirEntries(dir)).toContain(MANIFEST_FILE);
-    const raw = await readFromFile(dir, MANIFEST_FILE);
-    expect(raw.endsWith("}\n")).toBe(true);
-    expect(JSON.parse(raw)).toEqual(written);
-    const parsed = parseManifest(raw);
-    expect(parsed.framework).toBe("next");
-    expect(parsed.files[".nvmrc"]).toBe(hashContent("24\n"));
-    expect(parsed.dependencies).toEqual(
-      managedDependencyPins("next", FULL_TECH_SELECTION),
-    );
-    expect(raw.indexOf('"cliVersion"')).toBeLessThan(raw.indexOf('"files"'));
-  });
-
-  it("hashes the hooks the CLI wrote without touching them", async () => {
-    const dir = await makeTempDir();
-    await configureGitHooks(dir, FULL_TECH_SELECTION);
-    const hook = join(dir, ".husky", "pre-commit");
-    const before = await readFile(hook, "utf8");
-    const modeBefore = (await stat(hook)).mode;
-
-    const manifest = await configureManifest(dir, {
-      framework: viteFramework,
-      projectName: "my-project",
-      githubUrl: "https://github.com/raulmoracode/my-project",
-      selection: FULL_TECH_SELECTION,
-      cliVersion: "1.0.8",
-    });
-
-    expect(await readFile(hook, "utf8")).toBe(before);
-    expect((await stat(hook)).mode).toBe(modeBefore);
-    expect(manifest.files[".husky/pre-commit"]).toBe(hashContent(before));
-  });
-});
-
-describe("configureManifest managed-file parity", () => {
-  for (const { id, selection } of SNAPSHOT_SELECTIONS) {
-    for (const framework of [viteFramework, nextFramework]) {
-      it(`records exactly the managed files of a full ${id}/${framework.id} project`, async () => {
-        const dir = await makeTempDir();
-        const templates = managedFiles(framework.id, selection);
-        // "Full project": every managed template the selection renders is on
-        // disk, so no managed file may be missing from the manifest.
-        for (const [path, content] of Object.entries(templates)) {
-          await writeTextFile(join(dir, ...path.split("/")), content);
-        }
-
-        const manifest = await configureManifest(dir, {
-          framework,
-          projectName: "my-project",
-          githubUrl: "https://github.com/raulmoracode/my-project",
-          selection,
-          cliVersion: "1.0.8",
-        });
-
-        expect(Object.keys(manifest.files).sort()).toEqual(
-          Object.keys(templates).sort(),
-        );
-        for (const [path, content] of Object.entries(templates)) {
-          expect(manifest.files[path], path).toBe(hashContent(content));
-        }
-        expect(manifest.dependencies).toEqual(
-          managedDependencyPins(framework.id, selection),
-        );
-        expect(manifest.framework).toBe(framework.id);
-        expect(manifest.selection).toEqual(selection);
-
-        const parsed = parseManifest(await readFromFile(dir, MANIFEST_FILE));
-        expect(Object.keys(parsed.files).sort()).toEqual(
-          Object.keys(manifest.files).sort(),
-        );
-      });
-    }
-  }
 });
