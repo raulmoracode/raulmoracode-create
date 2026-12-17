@@ -42,7 +42,7 @@ src/
 `src/cli/run.ts` is the orchestrator:
 
 1. **Preflights**: Node >= 24, `pnpm --version` (existence only, no major gate), `git --version`, and configured Git identity (`user.name` and `user.email`).
-2. **Prompts**: framework → project name → optional GitHub repository URL → extras multiselect (`shadcn`, Raulmoracode registry, Raulmoracode theme; cascade theme → registry → shadcn) → base files multiselect (`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md`, `.editorconfig`; all preselected) → license → license holder (unless `None`).
+2. **Prompts**: framework → project name → optional GitHub repository URL → extras multiselect (`shadcn`, Raulmoracode registry, Raulmoracode theme; cascade theme → registry → shadcn) → base files multiselect (`CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md`, `.editorconfig`; all preselected) → license → license holder (unless `None`). Each prompt is skipped when its flag is supplied; `--yes` skips all prompts with defaults, and `--no-open` skips the opening prompts.
 3. **Destination check**: reuse an empty directory, refuse a non-empty one without deleting user content; when a GitHub URL is given, check remote access with `git ls-remote`.
 4. **Tasks**:
    - `Creating project`: official scaffold, Tailwind, starter files, optional shadcn/theme, Biome, Vitest, Playwright, Husky + Commitlint, `.env.example`, optional `.editorconfig`, docs (`AGENTS.md`/`README.md` always; selected base docs), `CHANGELOG.md`, `LICENSE`, `.gitignore`, OpenCode config, CI workflow and `package.json` patch.
@@ -55,6 +55,10 @@ src/
 5. **Summary** and two confirmations (VS Code and OpenCode). Only after both answers are collected does the CLI attempt to open a new VS Code window (`code -n`) and/or a new terminal window running `opencode` (best-effort; failures warn and do not fail the run).
 
 Any failure removes the generated directory only when everything in it was created by this run; a push failure keeps the completed local project and prints the manual retry command.
+
+## AI-agent friendliness
+
+The CLI can run non-interactively for AI assistants: `--yes` (`-y`) never prompts and uses deterministic defaults, while `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder` and `--no-open` let an agent set each answer explicitly. Pure flag parsers live in `src/cli/options.ts`; invalid values fail in English before any write. An Agent Skill modeled on Rattail's approach ships in `skills/raulmoracode-create/` (`SKILL.md` and references for CLI flags and generated project) and is included in the npm tarball via `package.json` `files`.
 
 ## Build and packaging
 

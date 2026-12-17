@@ -1,5 +1,6 @@
 import { intro, log, tasks } from "@clack/prompts";
-import { selectedExtraLabels } from "../config/extras.js";
+import { DEFAULT_BASE_DOCS } from "../config/base-docs.js";
+import { NO_EXTRAS, selectedExtraLabels } from "../config/extras.js";
 import { licenseDisplayName } from "../config/license.js";
 import { getFramework } from "../frameworks/index.js";
 import {
@@ -53,6 +54,8 @@ import {
   resolvePath,
 } from "../utils/filesystem.js";
 import { satisfiesNodeVersion } from "../utils/validation.js";
+import type { CliArgs } from "./args.js";
+import { parseFlagInputs } from "./options.js";
 import { showFarewell, showInfo, showSummary, showWarning } from "./output.js";
 
 const MINIMUM_NODE_MAJOR = 24;
@@ -171,6 +174,7 @@ async function checkRemoteAccess(
 
 export interface RunOptions {
   verbose?: boolean;
+  cli?: CliArgs;
 }
 
 interface RunTask {
@@ -180,6 +184,7 @@ interface RunTask {
 
 export async function run(options: RunOptions = {}): Promise<void> {
   const verbose = options.verbose ?? false;
+  const nonInteractive = options.cli?.yes ?? false;
   intro("Raulmoracode Create");
 
   let projectName = "";
@@ -188,18 +193,33 @@ export async function run(options: RunOptions = {}): Promise<void> {
   let failedStep: string | null = null;
 
   try {
+    const flags = parseFlagInputs(options.cli);
     await preflightChecks(verbose);
 
-    const frameworkId = await promptFramework();
-    projectName = await promptProjectName();
-    const githubUrl = await promptGitHubUrl();
-    const { selection: extras, notes } = await promptExtras();
-    for (const note of notes) {
+    const frameworkId =
+      flags.framework ?? (nonInteractive ? "vite" : await promptFramework());
+    projectName =
+      flags.projectName ?? (nonInteractive ? "" : await promptProjectName());
+    const githubUrl =
+      flags.githubUrl ?? (nonInteractive ? "" : await promptGitHubUrl());
+    const extrasResult =
+      flags.extras ??
+      (nonInteractive
+        ? { selection: NO_EXTRAS, notes: [] }
+        : await promptExtras());
+    for (const note of extrasResult.notes) {
       showInfo(note);
     }
-    const baseDocs = await promptBaseDocs();
-    const license = await promptLicense();
-    const holder = license === "none" ? null : await promptLicenseHolder();
+    const extras = extrasResult.selection;
+    const baseDocs =
+      flags.baseDocs ??
+      (nonInteractive ? DEFAULT_BASE_DOCS : await promptBaseDocs());
+    const license =
+      flags.license ?? (nonInteractive ? "MIT" : await promptLicense());
+    const holder =
+      license === "none"
+        ? null
+        : (flags.holder ?? (nonInteractive ? "" : await promptLicenseHolder()));
 
     const { projectDir, reusedEmptyDir } = await checkDestination(projectName);
     cleanupDir = projectDir;
@@ -354,8 +374,12 @@ export async function run(options: RunOptions = {}): Promise<void> {
       extras: selectedExtraLabels(extras),
     });
 
-    const openVscode = await promptOpenInVscode();
-    const openOpencode = await promptOpenInOpencode();
+    let openVscode = false;
+    let openOpencode = false;
+    if (!options.cli?.noOpen && !nonInteractive) {
+      openVscode = await promptOpenInVscode();
+      openOpencode = await promptOpenInOpencode();
+    }
     if (openVscode) {
       const warning = await openInVsCode(projectDir, verbose);
       if (warning) {

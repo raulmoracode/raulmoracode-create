@@ -47,7 +47,7 @@ Before opening a pull request, run `pnpm check`, `pnpm lint`, `pnpm typecheck`, 
 - All required checks (`validate`, `e2e-vite`, `e2e-next`) must pass.
 - Do not add a CLI dependency without a real reason. The build bundles `@clack/prompts`, `tinyexec`, `mri` and `picocolors` into `dist/index.js`; they live in `devDependencies` and the published package has no runtime dependencies.
 - Do not reintroduce version anchors or CLI-owned project metadata in generated projects: official generator pins are preserved, CLI-added packages use standard pnpm ranges, and generated projects have no forced `engines`, `packageManager` or `.nvmrc`.
-- Keep `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`, `docs/RELEASING.md` and `CHANGELOG.md` consistent with the change; document notable user-facing changes under `## [Unreleased]` in `CHANGELOG.md`.
+- Keep `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`, `docs/RELEASING.md` and `CHANGELOG.md` consistent with the change; document notable user-facing changes under `## [Unreleased]` in `CHANGELOG.md`. When CLI flags change, update `helpText()` and the Agent Skill under `skills/raulmoracode-create/` (shipped in the npm tarball).
 
 ## Reporting bugs and security issues
 
