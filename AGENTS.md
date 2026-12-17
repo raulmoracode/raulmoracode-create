@@ -33,8 +33,8 @@ OpenCode.
   `moduleResolution` `NodeNext` → internal imports carry the `.js` extension).
 - Package manager: **pnpm 12.6.0** (`packageManager` in `package.json`).
   Engines: **Node >= 24** (`.nvmrc` = `24`).
-- Current `package.json` version: **1.5.1** (the next release is **2.0.0**;
-  releases are handled in a separate release PR).
+- Current `package.json` version: **2.0.0** (releases are handled in a
+  separate release PR).
 - Minimal own stack: only `@clack/prompts` as a dependency; `@biomejs/biome`,
   `typescript`, `vitest`, `@types/node` as devDependencies. **Do not add CLI
   dependencies without a real reason.**
@@ -540,5 +540,5 @@ when behavior changes.
 - **Rollback**: never `npm unpublish` and never reuse a version. Run
   `npm dist-tag add @raulmoracode/create@<previous> latest`, `npm deprecate` the
   bad version with a reason, and fix forward with a new version.
-- `1.5.1` is frozen as the last stable 1.x; the next release is `2.0.0` for the
-  tight scaffolder pivot.
+- `2.0.0` is the current stable release (the tight scaffolder pivot); `1.5.1`
+  remains the last stable 1.x release for rollback.
