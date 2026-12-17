@@ -417,7 +417,7 @@ missing. It never writes, never prompts and never needs the network.
 | `upgrade-notes.test.ts` | rendered managed-template snapshot vs `src/upgrade/__snapshots__/templates.json` (deterministic, sorted keys, no absolute paths; drift fails and prints the changed cases/files/pins; `UPDATE_TEMPLATE_SNAPSHOT=1` regenerates), `UPGRADE_NOTES` shape (non-empty version/summary/changes with non-empty `what`/`why`, every note file exists in the snapshot or in a migration's `handles`), 1.0.9 and 1.2.0 release notes present |
 | `e2e-scheduled-workflow.test.ts` | `.github/workflows/e2e-scheduled.yml`: schedule + `workflow_dispatch`, read-only permissions, `[vite, next]` matrix, Node 24, frozen-lockfile install, E2E command with `E2E_FRAMEWORK` from the matrix, observe-only |
 | `ci-workflow.test.ts` | `.github/workflows/ci.yml`: `main` pushes + PRs, read-only permissions, Node 24 + pnpm store cache, frozen-lockfile install, every validation step in order across all jobs, one E2E job per framework, never `--force`/history rewriting |
-| `publish-workflow.test.ts` | `.github/workflows/publish.yml`: `v*` tags only, read-only permissions, strict-semver / tag / npm-version gates, build + test before publish, build-output and tarball verification, `gitHead` check, `npm publish --access public` with `NPM_TOKEN`, never `--force`/history rewriting |
+| `publish-workflow.test.ts` | `.github/workflows/publish.yml`: `v*` tags only, semver/RC tag shape, tag / `package.json` / runtime-version agreement, unpublished version, changelog section, tag on `main` with green required checks, build + test before publish, dist/tarball/checksum verification, `latest`/`next` dist-tag, `gitHead` check, clean-install smoke, job summary and GitHub Release, never `--force`/history rewriting |
 | `upgrade-plan.test.ts` | pure `buildUpgradePlan`/`classifyManagedFiles`/`classifyDependencies` (updated/overwritten/new/removed/deleted-locally, `hadLocalVersion`, `keptDependencies`), migration selection in ascending (from, to] order + deleted paths, a dropped file only classified as `removed` when a migration handles it (the 1.3.0 `.github/pull_request_template.md` removal), `package.json` patch (keeps user fields, exact pins, never author/license), preflight helpers (GitHub remotes, default branch from the `gh` payload) |
 | `upgrade-engine.test.ts` | `runUpgrade()` with mocked Clack/`exec`/gh: exact command order (fetch → switch → commits → push), never `--force`/`reset`/`clean`/draft, overwritten files split into a dedicated second commit, deletes a managed file a migration declares as removed, no writes on preflight failure or declined confirmation, rollback (files + branch) on install/step failure, push failure keeps the branch and prints retry commands, `writeProjectManifest` mirrors `collectManagedFileHashes` and skips absent / migration-removed files |
 | `upgrade-migrations.test.ts` | the write-once migrations (`.gitignore` entries, `src/config/site.ts` fields, `README.md` structure): what each merges, idempotency (a second run writes nothing), absent and user-reshaped files left untouched, registry selection per version range, the `remove-pull-request-template` removal migration declaring its path and deleting nothing itself |
@@ -440,4 +440,41 @@ the suite pass; if you change behavior, update the corresponding test.
    framework's E2E via `E2E_FRAMEWORK=vite|next` if it touches scaffolding, since plain
    `pnpm test` skips it). Do not claim something passes if you did not run it.
 6. When done, report: what changed, files, validation performed, and remaining limitations.
+
+## 9. Releases and publishing
+
+`docs/RELEASING.md` is the authoritative policy. Summary:
+
+- **SemVer is derived from the diff and the public contract**, not from the commit
+  prefix: breaking contract changes bump MAJOR, backward-compatible capabilities bump
+  MINOR, behavior fixes bump PATCH. In doubt, pick the higher version and justify it.
+- **Cadence**: one planned release per coherent cut (weekly or per milestone); changes
+  accumulate in `CHANGELOG.md` under `## [Unreleased]`. Hotfixes only for a visible,
+  bounded regression in the latest line. Never publish two versions the same day unless
+  it is a real hotfix.
+- **Channels**: `latest` gets stable versions only; `next` gets pre-releases
+  `X.Y.Z-rc.N`. A major release goes to `next` first as an RC, is validated by
+  installing from npm, then goes stable on `latest`. A pre-release tag never updates
+  `latest`.
+- **Identity**: one version `X.Y.Z` in `package.json` (the single source; `VERSION` in
+  `src/cli/args.ts` derives from it at runtime), annotated tag `vX.Y.Z` on `main`,
+  section `## [X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`, one artifact built once in CI.
+  Never reuse a version, move a tag or overwrite a tarball.
+- **Release PR**: branch `release/<issue>-X.Y.Z`, one PR titled
+  `chore(release): X.Y.Z` with the version bump, the changelog move from `Unreleased`
+  to `[X.Y.Z] - date` and doc version references. Merge to `main`, wait for green CI,
+  then create and push the annotated tag (explicit authorization required; pushing the
+  tag triggers `.github/workflows/publish.yml`).
+- **Publish gates** (`.github/workflows/publish.yml`): semver tag shape
+  `vX.Y.Z`/`vX.Y.Z-rc.N`; tag == `package.json` == compiled `--version`; version not
+  already on npm; `## [<version>]` section in `CHANGELOG.md`; tagged commit is an
+  ancestor of `main` with required checks (`validate`, `e2e-vite`, `e2e-next`) green;
+  frozen install, build, tests, dist/shebang check, tarball check and checksum; publish
+  `--tag latest` or `next`; post-publish `gitHead` check, clean-install smoke
+  (`--version`, `--help`), job summary metadata and GitHub Release from the changelog.
+- **Rollback**: never `npm unpublish` and never reuse a version. Run
+  `npm dist-tag add @raulmoracode/create@<previous> latest`, `npm deprecate` the bad
+  version with a reason, and fix forward with a new version.
+- `1.5.1` is frozen as the last stable 1.x; the next release is `2.0.0` for the tight
+  scaffolder pivot.
 
