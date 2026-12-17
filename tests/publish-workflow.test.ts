@@ -34,6 +34,7 @@ describe("publish workflow", () => {
       "Setup pnpm",
       "Setup Node.js",
       "Install dependencies",
+      "Typecheck",
       "Build",
       "Test",
       "Verify the build output",

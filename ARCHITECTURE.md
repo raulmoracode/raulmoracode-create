@@ -6,7 +6,7 @@
 
 - Generate a standalone project with a fixed, useful baseline and a small set of opt-in extras.
 - Never tie generated projects to the CLI's versions, files or infrastructure: no CLI-owned project metadata, no forced `engines`, `packageManager` or `.nvmrc`, no imposed exact dependency pins.
-- Keep the CLI small: four focused runtime dependencies (`@clack/prompts` for prompts, `tinyexec` for external commands, `mri` for CLI flags, `picocolors` for terminal colors); everything else is dev tooling.
+- Keep the CLI small: four focused libraries (`@clack/prompts` for prompts, `tinyexec` for external commands, `mri` for CLI flags, `picocolors` for terminal colors) are bundled at build time by `tsdown` (Rolldown) into one minified `dist/index.js`, so the published package has no runtime dependencies.
 - All CLI messages and generated documentation are in English permanently.
 
 ## Layers
@@ -56,6 +56,10 @@ src/
 
 Any failure removes the generated directory only when everything in it was created by this run; a push failure keeps the completed local project and prints the manual retry command.
 
+## Build and packaging
+
+`pnpm build` runs `tsdown` (Rolldown) on the single `src/index.ts` entry with `format: esm`, `platform: node`, `target: node24`, `minify: true` and `clean: true`, producing one executable `dist/index.js` with the shebang preserved. `@clack/prompts`, `tinyexec`, `mri` and `picocolors` live in `devDependencies` and are bundled; `package.json` has no `dependencies`. `pnpm typecheck` runs `tsc --noEmit` because tsdown does not type-check; CI and the publish workflow run it before tests/build. `VERSION` is read from `package.json` at runtime, resolving the source and bundled locations.
+
 ## Generated project
 
 The red lines between what the CLI owns and what the user owns are deliberate:
@@ -69,7 +73,7 @@ The red lines between what the CLI owns and what the user owns are deliberate:
 
 - Unit tests (`pnpm test`) cover pure templates, generators against temporary directories, frameworks, prompts, validation, argument parsing, Git helpers, layer invariants and CLI workflows with mocked `exec`/Clack.
 - Opt-in end-to-end tests (`E2E_FRAMEWORK=vite|next pnpm test --run tests/e2e.test.ts`) scaffold real projects with mocked prompts and real external commands, and verify both a GitHub URL scenario and a local-only scenario.
-- CI runs `validate`, `e2e-vite` and `e2e-next` on pushes to `main` and pull requests; a scheduled workflow observes external breakage weekly.
+- CI runs `validate` (check, lint, typecheck, test, build), `e2e-vite` and `e2e-next` on pushes to `main` and pull requests; a scheduled workflow observes external breakage weekly.
 
 ## Releases
 

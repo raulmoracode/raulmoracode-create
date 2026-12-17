@@ -14,7 +14,7 @@ interface RepoPackageJson {
   packageManager: string;
   license: string;
   scripts: Record<string, string>;
-  dependencies: Record<string, string>;
+  dependencies?: Record<string, string>;
   devDependencies: Record<string, string>;
   publishConfig: { registry: string; access: string };
 }
@@ -63,6 +63,7 @@ describe("package metadata", () => {
     expect(pkg.license).toBe("MIT");
     for (const script of [
       "build",
+      "typecheck",
       "check",
       "format",
       "lint",
@@ -71,7 +72,8 @@ describe("package metadata", () => {
     ]) {
       expect(pkg.scripts[script], script).toBeTruthy();
     }
-    expect(pkg.scripts.build).toBe("tsc -p tsconfig.json");
+    expect(pkg.scripts.build).toBe("tsdown");
+    expect(pkg.scripts.typecheck).toBe("tsc --noEmit");
     expect(pkg.scripts.check).toBe("biome check .");
     expect(pkg.scripts.format).toBe("biome format --write .");
     expect(pkg.scripts.lint).toBe("biome lint .");
@@ -79,16 +81,17 @@ describe("package metadata", () => {
     expect(pkg.scripts.prepublishOnly).toBe("pnpm build");
   });
 
-  it("pins the runtime dependencies and every dependency to exact versions", () => {
-    for (const name of ["@clack/prompts", "mri", "picocolors", "tinyexec"]) {
-      expect(pkg.dependencies[name], name).toBeDefined();
+  it("ships no runtime dependencies and pins build/dev dependencies to exact versions", () => {
+    expect(pkg.dependencies).toBeUndefined();
+    for (const name of [
+      "@clack/prompts",
+      "mri",
+      "picocolors",
+      "tinyexec",
+      "tsdown",
+    ]) {
+      expect(pkg.devDependencies[name], name).toBeDefined();
     }
-    for (const [name, version] of Object.entries(pkg.dependencies)) {
-      expect(version, name).toMatch(exactVersion);
-      expect(version, name).not.toMatch(/^[\^~]/);
-    }
-    const devNames = Object.keys(pkg.devDependencies);
-    expect(devNames.length).toBeGreaterThan(0);
     for (const [name, version] of Object.entries(pkg.devDependencies)) {
       expect(version, name).toMatch(exactVersion);
       expect(version, name).not.toMatch(/^[\^~]/);

@@ -27,20 +27,21 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 
 | Dependency | Version (exact, no `^` or `~`) | Use |
 |---|---|---|
-| `@clack/prompts` | `1.8.1` | All CLI interaction |
-| `mri` | `1.2.0` | CLI flag parsing in `src/cli/args.ts` |
-| `picocolors` | `1.1.1` | Terminal color highlights in CLI output/help |
-| `tinyexec` | `1.5.1` | External command execution in `src/utils/exec.ts` |
+| `@clack/prompts` | `1.8.1` | All CLI interaction (bundled into `dist/index.js`) |
+| `mri` | `1.2.0` | CLI flag parsing in `src/cli/args.ts` (bundled) |
+| `picocolors` | `1.1.1` | Terminal color highlights in CLI output/help (bundled) |
+| `tinyexec` | `1.5.1` | External command execution in `src/utils/exec.ts` (bundled) |
 | `@biomejs/biome` (dev) | `2.5.14` | Own repo `check`, `format`, `lint` |
 | `@types/node` (dev) | `24.19.0` | Node types |
-| `typescript` (dev) | `7.0.2` | Build `tsc -p tsconfig.json` → `dist/` |
+| `tsdown` (dev) | `0.23.10` | Build bundler (Rolldown) → single `dist/index.js` |
+| `typescript` (dev) | `7.0.2` | Type checking (`tsc --noEmit`) |
 | `vitest` (dev) | `5.0.2` | Test suite (`vitest run`) |
 
 - Language: strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `module`/`moduleResolution` `NodeNext`, internal imports carry `.js`).
 - Package manager: pnpm (`packageManager: pnpm@12.6.0`); engines: Node `>=24`; `.nvmrc` = `24`.
-- Root scripts: `build` (`tsc -p tsconfig.json`), `check` (`biome check .`), `format` (`biome format --write .`), `lint` (`biome lint .`), `test` (`vitest run`), `prepublishOnly` (`pnpm build`).
-- Root config files: `package.json`, `tsconfig.json`, `vitest.config.ts` (node environment, `tests/**/*.test.ts`), `biome.json` (local schema, 2-space formatter, assist organize imports, linter), `.nvmrc` (24), `.editorconfig`, `.gitignore`, `.opencode/opencode.json`.
-- Root dependencies are exact pins. Generated projects are **not** pinned by the CLI (see §17).
+- Root scripts: `build` (`tsdown`), `typecheck` (`tsc --noEmit`), `check` (`biome check .`), `format` (`biome format --write .`), `lint` (`biome lint .`), `test` (`vitest run`), `prepublishOnly` (`pnpm build`).
+- Root config files: `package.json`, `tsconfig.json`, `tsdown.config.ts`, `vitest.config.ts` (node environment, `tests/**/*.test.ts`), `biome.json` (local schema, 2-space formatter, assist organize imports, linter), `.nvmrc` (24), `.editorconfig`, `.gitignore`, `.opencode/opencode.json`.
+- Root dependencies are exact pins in `devDependencies`; the published package has no `dependencies` because tsdown bundles the four CLI libraries. Generated projects are **not** pinned by the CLI (see §17).
 
 ---
 
@@ -124,7 +125,7 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 │   └── publish.yml                 # npm + GitHub Release on v* tags
 ├── .opencode/
 │   └── opencode.json               # skills catalog configuration
-├── package.json, tsconfig.json, vitest.config.ts, biome.json
+├── package.json, tsconfig.json, tsdown.config.ts, vitest.config.ts, biome.json
 ├── .editorconfig, .nvmrc (24), .gitignore
 ├── README.md, AGENTS.md, ARCHITECTURE.md, CONTRIBUTING.md,
 │   SECURITY.md, CODE_OF_CONDUCT.md, CHANGELOG.md, LICENSE
@@ -161,7 +162,7 @@ import { run } from "./cli/run.js";
 
 ### 4.2 `src/cli/args.ts`
 
-- `VERSION`: read at runtime from `package.json` using `createRequire(import.meta.url)` (`require("../../package.json").version`). It is the single source of truth; source code must not hardcode a version string. Tests enforce agreement with `package.json`.
+- `VERSION`: read at runtime from `package.json` using `createRequire(import.meta.url)`, trying `../../package.json` (source/tests: `src/cli` → repo root) then `../package.json` (bundled `dist/index.js` → package root). It is the single source of truth; source code must not hardcode a version string. Tests enforce agreement with `package.json`.
 - `CliArgs`: `{ help: boolean; version: boolean; verbose: boolean }`.
 - `parseArgs(argv)`: uses `mri` with boolean flags `help`, `version`, `verbose` and aliases `h` → `help`, `V` → `version`; recognizes `--help`/`-h`, `--version`/`-V` and `--verbose`; ignores unknown flags and any positional arguments (`-v` is not an alias).
 - `helpText()`: English creation-only help (section headings highlighted with `picocolors` when color is supported):
@@ -566,7 +567,7 @@ E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 | File | What it covers |
 |---|---|
 | `args.test.ts` | `parseArgs` defaults, each flag, combined flags, unknown flags and positional arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents creation and its options only; `printHelp` writes to stdout |
-| `ci-workflow.test.ts` | `.github/workflows/ci.yml` step order across jobs; triggers on `main` pushes and pull requests; read-only permissions; Node 24 + pnpm cache; frozen-lockfile install; separate `e2e-next` / `e2e-vite` jobs with `E2E_FRAMEWORK`; no `--force`/history rewriting |
+| `ci-workflow.test.ts` | `.github/workflows/ci.yml` step order across jobs (including `typecheck`); triggers on `main` pushes and pull requests; read-only permissions; Node 24 + pnpm cache; frozen-lockfile install; separate `e2e-next` / `e2e-vite` jobs with `E2E_FRAMEWORK`; no `--force`/history rewriting |
 | `config.test.ts` | Pure templates: `biomeConfig` (JSON validity, ignores, organizeImports, Tailwind CSS overrides), Tailwind CSS/Vite/PostCSS, `vitestConfig` + `smokeTest`, Playwright per-framework port/config + spec, components/registry/aliases/`cn()`, hooks + commitlint, env example per framework, editorconfig, OpenCode config, changelog, Next error pages, CI workflow, `.gitignore` merge/idempotency, extras cascade + labels, base-docs options/defaults/selected files, workspace YAML merge + `collectLockedPackages` |
 | `docs.test.ts` | All documentation templates end with a single LF newline and contain no machine paths/tokens; `agentsNotice` is only the template notice; `readmeMd` stack/scripts/Playwright note and optional GitHub link; `configureDocs` writes all six files exactly and only the selected optional docs (always AGENTS/README) |
 | `e2e.test.ts` | Opt-in (`E2E_FRAMEWORK=vite` or `next`): full `run()` with mocked Clack and real `exec` except `git ls-remote` (empty) and `git remote add` (rewritten to local bare repo). URL (all base files) and no-URL (selected base files, omitted docs/editorconfig absent) scenarios; checks package scripts/ranges (official pins preserved, no `engines`/`packageManager`), author/license/LICENSE, docs, components/aliases, hooks executable, CI, workspace minimumReleaseAge/excludes/registry scope/`react@`, theme CSS/cleanup, starter and Next error pages, commit message, `.env.example`/`.opencode` tracked, `pnpm check`, `pnpm typecheck`, `vitest run`, `pnpm build`, Playwright test list, and pushed bare remote (or no remote when URL empty) |
@@ -581,10 +582,11 @@ E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 | `layer-invariants.test.ts` | Static import scan over `src/`: Clack only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`, `tinyexec` only in `utils/exec.ts` (and no direct `node:child_process` import), `config/` no I/O and never imports filesystem/exec, `git/` never imports Husky/Commitlint config |
 | `license.test.ts` | Exact choices + `isLicenseChoice`; `licenseField` (`null` for none); `licenseDisplayName` special names; `licenseFileContent` null for none, distinct texts with family markers, holder/year copyright, LF single trailing newline; GPL warranty sections and filled header |
 | `open-editors.test.ts` | Pure helpers: VS Code args, POSIX shell quoting, AppleScript escaping, manual opencode command per platform; terminal candidates (darwin osascript, ordered Linux, win32 `wt`/`cmd`, unsupported `[]`); `openInVsCode` success/missing/generic warnings; `openInOpencode` success, fallback after failure, all-fail warning, unsupported-platform warning, verbose propagation |
-| `package-metadata.test.ts` | `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, main/exports, files (`dist`, `README.md`, `LICENSE`), engines node `>=24`, packageManager `pnpm@12.6.0`, MIT license and scripts, exact dependency pins (`@clack/prompts`, `mri`, `picocolors`, `tinyexec` runtime), public npmjs publishConfig |
+| `package-metadata.test.ts` | `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, main/exports, files (`dist`, `README.md`, `LICENSE`), engines node `>=24`, packageManager `pnpm@12.6.0`, MIT license and scripts (`build: tsdown`, `typecheck: tsc --noEmit`), no runtime dependencies, exact devDependency pins (`tsdown`, `@clack/prompts`, `mri`, `picocolors`, `tinyexec`), public npmjs publishConfig |
+| `build-config.test.ts` | `tsdown.config.ts`: single `src/index.ts` entry, ESM/node/node24, `dist`, clean, no dts, minified, `.js` extension, `onlyBundle: false`; `package.json` build/typecheck scripts and exact `tsdown` devDependency with no runtime dependencies |
 | `preflight.test.ts` | Full `run()` preflight with mocked Clack/`exec` (Node 24): any pnpm version accepted without a major gate (`13.0.0`), command order `pnpm --version` → `git --version` → `git config` name/email with a single pnpm call; missing pnpm abort with actionable instructions before prompts; valid pnpm proceeds |
 | `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: framework English message/options + reject unknown; project name trim/validation; GitHub URL empty accepted and normalized/validated; six license choices with MIT default and unknown rejection; holder prompt no default, placeholder `Your name`, blank rejected; extras options with nothing preselected and cascade notes; base-docs multiselect with all preselected, partial selection and none; both open confirmations in English with Yes default |
-| `publish-workflow.test.ts` | `.github/workflows/publish.yml`: full step order; `v*` tag trigger; stable/RC tag shape; tag == package.json and version unpublished; CHANGELOG section gate; tagged commit on `main` with `validate`/`e2e-vite`/`e2e-next` green; build + test before publish; shebang/runtime version check; tarball contents/checksum; `latest`/`next` dist-tags; post-publish `gitHead` check; clean-install smoke (`--version`, `--help`); job summary metadata + GitHub Release; no `--force`/history rewrite |
+| `publish-workflow.test.ts` | `.github/workflows/publish.yml`: full step order (including `typecheck`); `v*` tag trigger; stable/RC tag shape; tag == package.json and version unpublished; CHANGELOG section gate; tagged commit on `main` with `validate`/`e2e-vite`/`e2e-next` green; build + test before publish; shebang/runtime version check; tarball contents/checksum; `latest`/`next` dist-tags; post-publish `gitHead` check; clean-install smoke (`--version`, `--help`); job summary metadata + GitHub Release; no `--force`/history rewrite |
 | `recovery.test.ts` | `shouldRemoveProjectDir` decision table; `run()` integration: mid-task failure removes generated dir + exit 1; pre-task failure restores reused empty dir + exit 1 |
 | `validation.test.ts` | Project name rules (valid, empty/blank, uppercase, leading `.`/`_`, spaces, 214-char limit, reserved); GitHub URL rules (valid, https, host, malformed, credentials, owner/repo); `isFramework`/`validateFramework`; `satisfiesNodeVersion` |
 
@@ -594,7 +596,7 @@ Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override exe
 
 ## 17. Repository workflows and releases
 
-- **`.github/workflows/ci.yml`** — on `main` pushes and pull requests, permissions `contents: read`: `validate` job (checkout, pnpm 12, Node 24 + pnpm cache, `pnpm install --frozen-lockfile`, `pnpm check`, `pnpm lint`, `pnpm test`, `pnpm build`) plus `e2e-vite` and `e2e-next` jobs running `pnpm test --run tests/e2e.test.ts` with `E2E_FRAMEWORK`.
+- **`.github/workflows/ci.yml`** — on `main` pushes and pull requests, permissions `contents: read`: `validate` job (checkout, pnpm 12, Node 24 + pnpm cache, `pnpm install --frozen-lockfile`, `pnpm check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`) plus `e2e-vite` and `e2e-next` jobs running `pnpm test --run tests/e2e.test.ts` with `E2E_FRAMEWORK`.
 - **`.github/workflows/e2e-scheduled.yml`** — Mondays 06:00 UTC (`cron: "0 6 * * 1"`) and `workflow_dispatch`, permissions `contents: read`, concurrency `e2e-scheduled`, one `e2e` job over `[vite, next]` with `fail-fast: false`, timeout 30, Node 24 + pnpm cache, frozen install, E2E command with matrix `E2E_FRAMEWORK`. Observe-only: no secrets, no pin/lockfile updates, no pushes.
 - **`.github/workflows/publish.yml`** — on pushed `v*` tags, permissions `contents: write` + `checks: read`, `GH_TOKEN` from `github.token`; step order:
   1. checkout (fetch-depth 0) + validate tag matches `^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`, compute version/prerelease;
@@ -603,7 +605,7 @@ Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override exe
   4. verify version is not already published on npm;
   5. verify `CHANGELOG.md` contains `^## [<version>]`;
   6. verify tagged commit is an ancestor of `origin/main` and check runs `validate`, `e2e-vite`, `e2e-next` are `success`;
-  7. setup pnpm, setup Node 24 with npmjs registry + pnpm cache, frozen install, build, test;
+  7. setup pnpm, setup Node 24 with npmjs registry + pnpm cache, frozen install, typecheck, build, test;
   8. verify build output exists, shebang is `#!/usr/bin/env node`, and `node <entry> --version` equals `package.json`;
   9. verify tarball contents (entry, `package.json`, `README.md`, `LICENSE`) with `npm publish --dry-run --json`;
   10. record tarball filename + SHA-256 checksum;
@@ -624,6 +626,7 @@ Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override exe
 - **English everywhere:** CLI messages/prompts/help/errors/warnings and all generated docs are English permanently.
 - **Best-effort openings after both confirmations:** neither editor/terminal opens until both confirmations are answered; failures only warn and never fail creation.
 - **Safe destination handling:** never deletes non-empty user directories; empty directories are reused and restored on pre-task failure; incomplete projects created by this run are removed on failure; push failures keep the complete local project.
+- **Bundled build:** `tsdown` 0.23.10 (Rolldown 1.5.1) bundles `src/index.ts` into a single minified executable `dist/index.js` (`format: esm`, `platform: node`, `target: node24`, `outDir: dist`, `clean: true`, `dts: false`, `minify: true`, `fixedExtension: false`, `deps.onlyBundle: false`). `@clack/prompts`, `mri`, `picocolors` and `tinyexec` are devDependencies bundled into the output, so the published package has zero runtime dependencies. `tsdown` does not typecheck, so `pnpm typecheck` (`tsc --noEmit`) runs in CI and the publish workflow. Observed build: one 122.49 kB file (gzip 42.16 kB) in ~64 ms, shebang preserved and executable bit set.
 - **Verified tool details:**
   - `create-vite@8.3.1` does not exist; `create-vite@9.2.1` is used (Vite 8 line) and its pins are preserved.
   - `create-next-app@16.3.6` runs without `--tailwind` because the scaffolder configures Tailwind; flags `--ts --app --src-dir --import-alias "@/*" --biome --use-pnpm --disable-git --yes`.

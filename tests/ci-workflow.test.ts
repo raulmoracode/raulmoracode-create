@@ -24,6 +24,7 @@ describe("ci workflow", () => {
       "Install dependencies",
       "Check",
       "Lint",
+      "Typecheck",
       "Test",
       "Build",
       "Checkout",
@@ -50,8 +51,9 @@ describe("ci workflow", () => {
     expect(yaml).toContain("cache: pnpm");
   });
 
-  it("installs with a frozen lockfile", () => {
+  it("installs with a frozen lockfile and typechecks before testing", () => {
     expect(yaml).toContain("run: pnpm install --frozen-lockfile");
+    expect(yaml).toContain("run: pnpm typecheck");
   });
 
   it("covers each framework E2E in its own job", () => {

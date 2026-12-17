@@ -42,6 +42,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 #### Changed
 
+- **Bundled CLI build**: `tsdown` 0.23.10 (Rolldown) bundles the CLI into a single minified `dist/index.js` with the shebang preserved and zero runtime dependencies; `@clack/prompts`, `tinyexec`, `mri` and `picocolors` moved to `devDependencies` and are bundled. Added a `typecheck` script (`tsc --noEmit`) run in CI and the publish workflow, and updated `VERSION` resolution to work from both source and the bundled entry.
 - **CLI internals**: flags are parsed with `mri`, external commands run through `tinyexec` in `src/utils/exec.ts`, and terminal output/help highlights use `picocolors` (four runtime dependencies total: `@clack/prompts`, `tinyexec`, `mri`, `picocolors`).
 - **Always-generated baseline** replaces the old tech presets: Tailwind CSS v4
   (`@theme inline` token mapping), Biome, Vitest + Testing Library + jsdom

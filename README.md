@@ -152,7 +152,8 @@ The release policy is documented in [`docs/RELEASING.md`](docs/RELEASING.md): Se
 
 ```bash
 pnpm install
-pnpm build       # tsc -p tsconfig.json -> dist/
+pnpm build       # tsdown -> single bundled dist/index.js
+pnpm typecheck   # tsc --noEmit
 pnpm check       # biome check .
 pnpm format      # biome format --write .
 pnpm lint        # biome lint .
@@ -166,7 +167,7 @@ E2E_FRAMEWORK=vite pnpm test --run tests/e2e.test.ts
 E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 ```
 
-The source is organized by layer: `src/cli/` (orchestration and Clack output), `src/prompts/` (interaction), `src/frameworks/` (Vite/Next differences), `src/generators/` (project configuration steps), `src/config/` (pure templates), `src/git/` (Git arg builders and wrappers) and `src/utils/` (`exec`, `filesystem`, `validation`). See [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and [`AGENTS.md`](AGENTS.md) for the full reference. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the codebase map, [`CONTRIBUTING.md`](CONTRIBUTING.md) for the development workflow, [`SECURITY.md`](SECURITY.md) to report vulnerabilities privately, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community expectations.
+The CLI is bundled into a single minified `dist/index.js` with tsdown (Rolldown); the published package has no runtime dependencies because the prompt, command, flag and color libraries are bundled at build time. The source is organized by layer: `src/cli/` (orchestration and Clack output), `src/prompts/` (interaction), `src/frameworks/` (Vite/Next differences), `src/generators/` (project configuration steps), `src/config/` (pure templates), `src/git/` (Git arg builders and wrappers) and `src/utils/` (`exec`, `filesystem`, `validation`). See [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and [`AGENTS.md`](AGENTS.md) for the full reference. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the codebase map, [`CONTRIBUTING.md`](CONTRIBUTING.md) for the development workflow, [`SECURITY.md`](SECURITY.md) to report vulnerabilities privately, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community expectations.
 
 ## License
 
