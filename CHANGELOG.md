@@ -7,9 +7,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-### 2.0.0 — next release (breaking)
+Nothing pending yet.
 
-#### Added
+## [2.0.0] - 2026-12-17
+
+### Added
 
 - **License selection with a required holder prompt**: after the extras
   multiselect the CLI asks for `MIT` (default), `Apache-2.0`, `BSD-3-Clause`,
@@ -39,7 +41,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   before anything opens; failures print an English warning and creation still
   succeeds.
 
-#### Changed
+### Changed
 
 - **Always-generated baseline** replaces the old tech presets: Tailwind CSS v4
   (`@theme inline` token mapping), Biome, Vitest + Testing Library + jsdom
@@ -89,7 +91,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   dependencies are removed. `prepare: "husky"` is added after dependencies are
   installed; `pnpm exec husky` runs after `git init`.
 
-#### Removed
+### Removed
 
 - **Commands and flags**: `upgrade` (and its `--check`/`--dry-run` and `--adopt`
   flags) and `doctor` are gone; the binary has no subcommands. The generated
@@ -107,7 +109,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   starter branding logic are removed.
 - **Spanish CLI messages** are removed; English is permanent.
 
-#### Fixed
+### Fixed
 
 - Push failures keep the completed project and print the manual retry command;
   other task failures remove the directory only when it was created by this
@@ -119,7 +121,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `pnpm --version` is probed once with no major gate; missing tools abort
   before any prompt or write.
 
-#### Migration from 1.x
+### Migration from 1.x
 
 - **`1.5.1` remains the last stable 1.x release** (only critical hotfixes on
   that line). Users who need `upgrade`, `doctor`, `--check`/`--dry-run`/`--adopt`,
@@ -631,7 +633,8 @@ no git tag, and the breaking change that removed the private registry, the
 It is deprecated in favour of 1.0.2. The install command is unchanged, so
 `npm install -g @raulmoracode/create@1.0.2` is all that is needed.
 
-[Unreleased]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/raulmoracode/raulmoracode-create/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.5.1...v2.0.0
 [1.5.1]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.3.0...v1.4.0

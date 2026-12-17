@@ -10,7 +10,7 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 |---|---|
 | Repository | `raulmoracode/raulmoracode-create` (`github.com/raulmoracode/raulmoracode-create`) |
 | npm package | `@raulmoracode/create` |
-| Version in `package.json` | `1.5.1` (the next release is `2.0.0`, prepared in a later release PR) |
+| Version in `package.json` | `2.0.0` |
 | Global command (only one) | `raulmoracode-create` |
 | Compiled entry point | `./dist/index.js` (with `#!/usr/bin/env node` shebang) |
 | Publish registry | `https://registry.npmjs.org/` (npmjs) |

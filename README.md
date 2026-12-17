@@ -5,7 +5,7 @@ Interactive CLI that scaffolds a ready-to-publish **React + Vite** or **Next.js*
 - **Package:** [`@raulmoracode/create`](https://www.npmjs.com/package/@raulmoracode/create) (published to npmjs)
 - **Repository:** [`raulmoracode/raulmoracode-create`](https://github.com/raulmoracode/raulmoracode-create)
 - **Binary:** `raulmoracode-create`
-- **Version in `package.json`:** `1.5.1` (the next release is `2.0.0`)
+- **Version in `package.json`:** `2.0.0`
 - **Language:** all CLI messages and generated documentation are in English
 
 ## Requirements
