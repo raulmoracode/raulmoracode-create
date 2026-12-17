@@ -495,9 +495,11 @@ when behavior changes.
    (plus the affected framework E2E via `E2E_FRAMEWORK=vite|next` if it touches
    scaffolding, since plain `pnpm test` skips it). Do not claim something passes
    if you did not run it.
-7. Keep `README.md`, `AGENTS.md`, `docs/PROJECT_SPEC.md` and `CHANGELOG.md`
-   consistent with the code and the release policy; document notable user-facing
-   changes under `## [Unreleased]` in `CHANGELOG.md`.
+7. Keep `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`,
+   `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`,
+   `docs/RELEASING.md` and `CHANGELOG.md` consistent with the code and the
+   release policy; document notable user-facing changes under `## [Unreleased]`
+   in `CHANGELOG.md`.
 8. When done, report: what changed, files, validation performed, and remaining
    limitations.
 

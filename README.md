@@ -165,7 +165,7 @@ E2E_FRAMEWORK=vite pnpm test --run tests/e2e.test.ts
 E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 ```
 
-The source is organized by layer: `src/cli/` (orchestration and Clack output), `src/prompts/` (interaction), `src/frameworks/` (Vite/Next differences), `src/generators/` (project configuration steps), `src/config/` (pure templates), `src/git/` (Git arg builders and wrappers) and `src/utils/` (`exec`, `filesystem`, `validation`). See [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and [`AGENTS.md`](AGENTS.md) for the full reference.
+The source is organized by layer: `src/cli/` (orchestration and Clack output), `src/prompts/` (interaction), `src/frameworks/` (Vite/Next differences), `src/generators/` (project configuration steps), `src/config/` (pure templates), `src/git/` (Git arg builders and wrappers) and `src/utils/` (`exec`, `filesystem`, `validation`). See [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and [`AGENTS.md`](AGENTS.md) for the full reference. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the codebase map, [`CONTRIBUTING.md`](CONTRIBUTING.md) for the development workflow, [`SECURITY.md`](SECURITY.md) to report vulnerabilities privately, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community expectations.
 
 ## License
 

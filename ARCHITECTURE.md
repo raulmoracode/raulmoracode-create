@@ -49,8 +49,9 @@ src/
    - `Installing dependencies`: `pnpm install --no-frozen-lockfile`, optional runtime extras (`clsx`, `tailwind-merge`), dev tooling with plain `pnpm add -D` (standard ranges), then `prepare: "husky"`.
    - `Configuring workspace`: write `pnpm-workspace.yaml` with `minimumReleaseAge: 10080` and generated excludes, then format with Biome.
    - `Initializing Git`: `git init`, `git branch -M main`, `pnpm exec husky`.
-   - Optional `Configuring remote` and `Pushing to GitHub` only when a GitHub URL was provided.
+   - Optional `Configuring remote` only when a GitHub URL was provided.
    - `Creating initial commit`: `chore: initial project setup`.
+   - Optional `Pushing to GitHub` only when a GitHub URL was provided.
 5. **Summary** and two confirmations (VS Code and OpenCode). Only after both answers are collected does the CLI attempt to open a new VS Code window (`code -n`) and/or a new terminal window running `opencode` (best-effort; failures warn and do not fail the run).
 
 Any failure removes the generated directory only when everything in it was created by this run; a push failure keeps the completed local project and prints the manual retry command.
