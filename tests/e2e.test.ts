@@ -275,12 +275,6 @@ e2e("end-to-end project creation", () => {
       existsSync(join(projectDir, ".github", "pull_request_template.md")),
       ".github/pull_request_template.md",
     ).toBe(false);
-    const manifestRaw = JSON.parse(
-      await readFile(join(projectDir, "raulmoracode.json"), "utf8"),
-    ) as { files: Record<string, string> };
-    expect(
-      manifestRaw.files[".github/pull_request_template.md"],
-    ).toBeUndefined();
 
     const generatedComponentsJson = await readFile(
       join(projectDir, "components.json"),

@@ -80,7 +80,7 @@ function srcChildren(
 }
 
 /**
- * The AGENTS.md project tree as nodes. Exported so `upgrade` can collect the
+ * The AGENTS.md project tree as nodes.
  * candidate paths (`structurePaths()`) and detect which ones exist on disk.
  */
 export function agentsStructure(
@@ -155,10 +155,6 @@ export function agentsStructure(
     {
       name: "pnpm-workspace.yaml",
       comment: "minimumReleaseAge policy + excludes",
-    },
-    {
-      name: "raulmoracode.json",
-      comment: "CLI manifest (framework, selection, hashes)",
     },
     { name: "LICENSE", comment: "project license" },
     { name: "CHANGELOG.md", comment: "project changelog" },
@@ -273,7 +269,6 @@ export function agentsMd(
     "- `package.json`",
     "- `pnpm-lock.yaml`",
     "- `tsconfig.json`",
-    "- `raulmoracode.json`",
   ];
   if (selection.biome) {
     lines.push("- `biome.json`");
@@ -285,8 +280,6 @@ export function agentsMd(
     "- `.nvmrc`",
     "- framework-specific configuration files",
     "",
-    "`raulmoracode.json` is the CLI manifest (framework, tech selection and managed-file hashes); treat it as the source of truth for upgrades.",
-    "",
     "## Project structure",
     "",
     ...structure(frameworkId, selection, existingPaths),
@@ -294,8 +287,6 @@ export function agentsMd(
     "## Project tooling",
     "",
     "This project uses pnpm exclusively. Never use npm or yarn.",
-    "",
-    "`raulmoracode.json` records the CLI version, framework, tech selection and managed-file hashes.",
     "",
     "Available scripts (see `package.json` for the full list):",
     "",

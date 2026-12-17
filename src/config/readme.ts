@@ -313,7 +313,6 @@ function structure(
     { name: "CHANGELOG.md", comment: "project changelog" },
     { name: "README.md", comment: "project guide" },
     { name: "AGENTS.md", comment: "guidelines for AI coding agents" },
-    { name: "raulmoracode.json", comment: "CLI manifest (upgrade tracking)" },
   );
   return structureBlock(root, existingPaths);
 }

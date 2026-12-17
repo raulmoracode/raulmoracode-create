@@ -1,10 +1,6 @@
 import { FULL_TECH_SELECTION, type TechSelection } from "./tech.js";
 
-/**
- * Name of the CI job in the generated `.github/workflows/ci.yml`. The branch
- * protection rule applied after the initial push requires this exact job
- * (`github/branch-protection.ts`), so it must stay a single source of truth.
- */
+/** Name of the CI job in the generated `.github/workflows/ci.yml`. */
 export const CI_VALIDATE_JOB = "validate";
 
 export function ciWorkflowYaml(

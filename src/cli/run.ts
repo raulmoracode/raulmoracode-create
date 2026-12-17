@@ -1,5 +1,4 @@
 import { intro, log, tasks } from "@clack/prompts";
-import { CI_VALIDATE_JOB } from "../config/ci.js";
 import { getFramework } from "../frameworks/index.js";
 import {
   configureBiome,
@@ -10,7 +9,6 @@ import { configureCi } from "../generators/configure-ci.js";
 import { configureDependabot } from "../generators/configure-dependabot.js";
 import { configureEnvExample } from "../generators/configure-env-example.js";
 import { configureGitHooks } from "../generators/configure-git-hooks.js";
-import { configureManifest } from "../generators/configure-manifest.js";
 import {
   augmentGitignore,
   configureEditorconfig,
@@ -38,7 +36,6 @@ import { createCommit } from "../git/commit.js";
 import { initRepository } from "../git/init.js";
 import { push, remoteHasDivergentCommits } from "../git/push.js";
 import { addRemote, lsRemote } from "../git/remote.js";
-import { applyMainProtection } from "../github/branch-protection.js";
 import { promptAuthor } from "../prompts/author.js";
 import { promptOpenInVscode } from "../prompts/confirm.js";
 import { promptFramework } from "../prompts/framework.js";
@@ -59,7 +56,6 @@ import {
   satisfiesNodeVersion,
   satisfiesPnpmVersion,
 } from "../utils/validation.js";
-import { VERSION } from "./args.js";
 import { showFarewell, showSummary, showWarning } from "./output.js";
 
 const MINIMUM_NODE_MAJOR = 24;
@@ -343,14 +339,6 @@ export async function run(options: RunOptions = {}): Promise<void> {
           if (selection.playwright) {
             message("Playwright configured");
           }
-          message("Writing project manifest");
-          await configureManifest(projectDir, {
-            framework,
-            projectName,
-            githubUrl,
-            selection,
-            cliVersion: VERSION,
-          });
           return "Dependencies installed";
         },
       },
@@ -396,26 +384,6 @@ export async function run(options: RunOptions = {}): Promise<void> {
             throw new Error(REMOTE_CONFLICT_MESSAGE);
           }
           await push(projectDir, verbose);
-          // Best effort: the project is already complete on GitHub, so a failed
-          // protection must never fail the run — the user gets the exact manual
-          // command instead (see applyMainProtection).
-          const protection = await applyMainProtection(
-            githubUrl,
-            [CI_VALIDATE_JOB],
-            verbose,
-          );
-          if (protection.status === "warn") {
-            showWarning(
-              [
-                "El proyecto se subió a GitHub, pero no se pudo proteger la rama main automáticamente.",
-                "Sin esa regla, cualquiera puede hacer push a main sin revisión ni tests.",
-                'Aplica la regla manualmente (PR + status check "validate"):',
-                protection.manualCommand ??
-                  "Configúrala desde GitHub → Settings → Rules.",
-                "El proyecto ya está completo; puedes ignorar este aviso.",
-              ].join("\n"),
-            );
-          }
           return "Pushed to GitHub";
         },
       },
