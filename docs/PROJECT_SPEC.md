@@ -27,7 +27,10 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 
 | Dependency | Version (exact, no `^` or `~`) | Use |
 |---|---|---|
-| `@clack/prompts` | `1.8.1` | All CLI interaction (only runtime dependency) |
+| `@clack/prompts` | `1.8.1` | All CLI interaction |
+| `mri` | `1.2.0` | CLI flag parsing in `src/cli/args.ts` |
+| `picocolors` | `1.1.1` | Terminal color highlights in CLI output/help |
+| `tinyexec` | `1.5.1` | External command execution in `src/utils/exec.ts` |
 | `@biomejs/biome` (dev) | `2.5.14` | Own repo `check`, `format`, `lint` |
 | `@types/node` (dev) | `24.19.0` | Node types |
 | `typescript` (dev) | `7.0.2` | Build `tsc -p tsconfig.json` → `dist/` |
@@ -131,11 +134,11 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 ### Layer separation (enforced by `tests/layer-invariants.test.ts`)
 
 - Clack (`@clack/prompts`) lives only in `src/cli/` and `src/prompts/`.
-- `src/config/` is pure: it performs no I/O, imports no `node:fs`/`node:child_process`, and never imports `utils/filesystem.ts` or `utils/exec.ts`. Template functions return strings ending in one `\n` with LF line endings.
+- `src/config/` is pure: it performs no I/O, imports no `node:fs`/`node:child_process`/`tinyexec`, and never imports `utils/filesystem.ts` or `utils/exec.ts`. Template functions return strings ending in one `\n` with LF line endings.
 - `src/generators/` modifies the project using only `utils/filesystem.ts` and `utils/exec.ts`.
 - `src/frameworks/` encapsulates every Vite/Next difference behind `ProjectFramework`; the orchestrator never branches on the framework to choose framework behavior.
 - `src/git/` only wraps Git (pure arg builders + wrappers) and contains no Husky/Commitlint logic. Husky activation (`pnpm exec husky`) is orchestrated in `src/cli/run.ts`.
-- `src/utils/filesystem.ts` is the only module importing `node:fs`; `src/utils/exec.ts` is the only module importing `node:child_process`.
+- `src/utils/filesystem.ts` is the only module importing `node:fs`; `src/utils/exec.ts` is the only module importing `tinyexec`, and no module imports `node:child_process` directly.
 - CLI messages and generated docs are English; there is no localization layer.
 
 ---
@@ -160,8 +163,8 @@ import { run } from "./cli/run.js";
 
 - `VERSION`: read at runtime from `package.json` using `createRequire(import.meta.url)` (`require("../../package.json").version`). It is the single source of truth; source code must not hardcode a version string. Tests enforce agreement with `package.json`.
 - `CliArgs`: `{ help: boolean; version: boolean; verbose: boolean }`.
-- `parseArgs(argv)`: recognizes `--help`/`-h`, `--version`/`-V` and `--verbose`; ignores unknown flags and any positional arguments.
-- `helpText()`: English creation-only help:
+- `parseArgs(argv)`: uses `mri` with boolean flags `help`, `version`, `verbose` and aliases `h` → `help`, `V` → `version`; recognizes `--help`/`-h`, `--version`/`-V` and `--verbose`; ignores unknown flags and any positional arguments (`-v` is not an alias).
+- `helpText()`: English creation-only help (section headings highlighted with `picocolors` when color is supported):
   - `raulmoracode-create v<VERSION> — scaffolds React + Vite / Next.js projects.`
   - `Usage: raulmoracode-create [options]`
   - Options: `--verbose`, `-h, --help`, `-V, --version`
@@ -170,7 +173,7 @@ import { run } from "./cli/run.js";
 
 ### 4.3 `src/cli/output.ts`
 
-Clack wrappers:
+Clack wrappers with `picocolors` highlights (`pc.cyan` for info, `pc.red` for errors, `pc.yellow` for warnings, `pc.bold` for summary labels, `pc.green` for the farewell):
 
 - `showIntro()`: `intro("Raulmoracode Create")`.
 - `showInfo(message)`: `log.info(message)`.
@@ -371,13 +374,13 @@ There is no `github/` directory and no `gh` CLI usage anywhere in the CLI.
 
 ## 10. Utils layer (`src/utils/`)
 
-### 10.1 `exec.ts` (the only `node:child_process` importer)
+### 10.1 `exec.ts` (the only `tinyexec` importer; no `node:child_process` imports)
 
 - `ExecOptions { cwd?, verbose?, env? }`, `ExecResult { code, stdout, stderr }`.
 - `ExecError extends Error`: fields `command`, `args`, `code`, `signal`, `stdout`, `stderr`, `spawnError`; message is `Command failed: <command args>\n<detail>` where detail is spawn error text, stderr, stdout or exit code.
 - `resolveCommand(command)` / internal `resolveExecutable`: on non-win32 returns the name unchanged; on win32 returns paths/known extensions unchanged, maps `cmd` → `cmd.exe`, `wt` → `wt.exe`, otherwise appends `.cmd`.
 - `formatCommand(command, args)`: joins for display.
-- `exec(command, args, options)`: spawns with `stdio: ["ignore", "pipe", "pipe"]`, `cwd`, and `env` (defaults to `process.env`); collects stdout/stderr; when `verbose`, streams chunks to `process.stdout`/`process.stderr`; resolves on exit code `0`; rejects with `ExecError` on spawn error/`error` event or non-zero exit; guarded by a `settled` flag.
+- `exec(command, args, options)`: resolves the executable and runs it through `tinyexec`'s `x(resolved, args, { throwOnError: false, nodePath: false, nodeOptions: { stdio: ["ignore", "pipe", "pipe"], cwd?, env? } })`; when `verbose`, attaches `data` listeners on `proc.process.stdout`/`stderr` to stream chunks to `process.stdout`/`process.stderr`; awaits the result and resolves `{ code: 0, stdout, stderr }` on exit code `0` with no signal; throws `ExecError` for non-zero exits (with `code`, `signal`, `stdout`, `stderr`) or spawn failures (with `spawnError`).
 
 ### 10.2 `filesystem.ts` (the only `node:fs` importer)
 
@@ -569,16 +572,16 @@ E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 | `e2e.test.ts` | Opt-in (`E2E_FRAMEWORK=vite` or `next`): full `run()` with mocked Clack and real `exec` except `git ls-remote` (empty) and `git remote add` (rewritten to local bare repo). URL (all base files) and no-URL (selected base files, omitted docs/editorconfig absent) scenarios; checks package scripts/ranges (official pins preserved, no `engines`/`packageManager`), author/license/LICENSE, docs, components/aliases, hooks executable, CI, workspace minimumReleaseAge/excludes/registry scope/`react@`, theme CSS/cleanup, starter and Next error pages, commit message, `.env.example`/`.opencode` tracked, `pnpm check`, `pnpm typecheck`, `vitest run`, `pnpm build`, Playwright test list, and pushed bare remote (or no remote when URL empty) |
 | `e2e-scheduled-workflow.test.ts` | `.github/workflows/e2e-scheduled.yml`: step order, weekly schedule + `workflow_dispatch` only (no push/PR), read-only permissions, `[vite, next]` matrix with `fail-fast: false`, Node 24 + pnpm cache, frozen install, E2E command with matrix `E2E_FRAMEWORK`, observe-only (no updates/pushes/secrets) |
 | `error-handling.test.ts` | Mocked `exec`: pnpm/git missing binary spawn errors, non-zero exit `ExecError` code/stderr; `remoteHasDivergentCommits` divergent/ancestor/no-branch/same cases; `PreflightError` message; invalid GitHub URLs rejected; `REMOTE_CONFLICT_MESSAGE` asks for review without destructive push |
-| `exec.test.ts` | Real `exec`: stdout, non-zero rejection, stderr, missing binary `spawnError`, `cwd`, args-array without interpolation; per-platform `resolveCommand`; `formatCommand` |
+| `exec.test.ts` | Real `exec` through tinyexec: stdout, non-zero rejection, stderr, missing binary `spawnError`, `cwd`, args-array without interpolation; per-platform `resolveCommand`; `formatCommand` |
 | `flow.test.ts` | Full `run()` with mocked Clack/`exec` (Node 24): task titles; both open confirmations resolved before any opening process, then VS Code and OpenCode commands run; local-only run has no remote/`ls-remote`/push and omits homepage/repository; package author/license/LICENSE and README without GitHub link; license `none` skips holder prompt, omits LICENSE/license/author and does not open when both answers are No; GitHub URL adds remote/push tasks, `ls-remote`, `remote add`, `push -u`, homepage/repository; missing/failed openings warn in English and the run succeeds; base-docs selection writes only selected optional files and always AGENTS/README |
 | `frameworks.test.ts` | Framework registry/labels; vite scaffold command (`create-vite@9.2.1`, `--template react-ts`) and next scaffold command (`create-next-app@16.3.6` flags); exact scripts per framework; removal patterns; components options; Tailwind dev deps; `configureTailwind`; `configureStarter` cleanup/starter files and Vite alias preservation |
 | `generators.test.ts` | Each `configure*` against temp dirs: Biome + tooling file removal, `formatProject` cwd, changelog, CI, env example, editorconfig, gitignore merge/idempotency, executable hooks + commitlint, OpenCode, testing, Playwright per framework, shadcn/components/aliases (incl. merging/preserving paths), theme command + cleanup + alias restore, workspace excludes/fallback, `patchPackageJson` (metadata, scripts, license, license none, preservation, removals), `configureHuskyPrepare`, dependency lists, `writeProjectLicense` per license/deletion, six docs files |
 | `git.test.ts` | Pure git arg builders (`init`, `branch -M main`, `remote add origin`, `add .`, commit message, `push -u origin main` without force); real Git integration in temp dirs: init on `main`, remote add, initial commit message, push to a bare repo |
 | `install.test.ts` | `installDependencies` with mocked `exec`: order `install --no-frozen-lockfile` → optional `add` runtime (`clsx`, `tailwind-merge` only with shadcn) → `add -D` base dev + framework Tailwind deps (+ `tw-animate-css` only with theme), `cwd`/`verbose`; bare package names without versions or duplicates; empty runtime add skipped |
-| `layer-invariants.test.ts` | Static import scan over `src/`: Clack only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`, `child_process` only in `utils/exec.ts`, `config/` no I/O and never imports filesystem/exec, `git/` never imports Husky/Commitlint config |
+| `layer-invariants.test.ts` | Static import scan over `src/`: Clack only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`, `tinyexec` only in `utils/exec.ts` (and no direct `node:child_process` import), `config/` no I/O and never imports filesystem/exec, `git/` never imports Husky/Commitlint config |
 | `license.test.ts` | Exact choices + `isLicenseChoice`; `licenseField` (`null` for none); `licenseDisplayName` special names; `licenseFileContent` null for none, distinct texts with family markers, holder/year copyright, LF single trailing newline; GPL warranty sections and filled header |
 | `open-editors.test.ts` | Pure helpers: VS Code args, POSIX shell quoting, AppleScript escaping, manual opencode command per platform; terminal candidates (darwin osascript, ordered Linux, win32 `wt`/`cmd`, unsupported `[]`); `openInVsCode` success/missing/generic warnings; `openInOpencode` success, fallback after failure, all-fail warning, unsupported-platform warning, verbose propagation |
-| `package-metadata.test.ts` | `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, main/exports, files (`dist`, `README.md`, `LICENSE`), engines node `>=24`, packageManager `pnpm@12.6.0`, MIT license and scripts, exact dependency pins, public npmjs publishConfig |
+| `package-metadata.test.ts` | `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, main/exports, files (`dist`, `README.md`, `LICENSE`), engines node `>=24`, packageManager `pnpm@12.6.0`, MIT license and scripts, exact dependency pins (`@clack/prompts`, `mri`, `picocolors`, `tinyexec` runtime), public npmjs publishConfig |
 | `preflight.test.ts` | Full `run()` preflight with mocked Clack/`exec` (Node 24): any pnpm version accepted without a major gate (`13.0.0`), command order `pnpm --version` → `git --version` → `git config` name/email with a single pnpm call; missing pnpm abort with actionable instructions before prompts; valid pnpm proceeds |
 | `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: framework English message/options + reject unknown; project name trim/validation; GitHub URL empty accepted and normalized/validated; six license choices with MIT default and unknown rejection; holder prompt no default, placeholder `Your name`, blank rejected; extras options with nothing preselected and cascade notes; base-docs multiselect with all preselected, partial selection and none; both open confirmations in English with Yes default |
 | `publish-workflow.test.ts` | `.github/workflows/publish.yml`: full step order; `v*` tag trigger; stable/RC tag shape; tag == package.json and version unpublished; CHANGELOG section gate; tagged commit on `main` with `validate`/`e2e-vite`/`e2e-next` green; build + test before publish; shebang/runtime version check; tarball contents/checksum; `latest`/`next` dist-tags; post-publish `gitHead` check; clean-install smoke (`--version`, `--help`); job summary metadata + GitHub Release; no `--force`/history rewrite |

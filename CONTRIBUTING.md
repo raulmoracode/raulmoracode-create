@@ -44,7 +44,7 @@ Before opening a pull request, run `pnpm check`, `pnpm lint`, `pnpm test` and `p
 - The title is in English and keeps the Conventional Commit prefix; the body explains the motivation, the implementation, the checks actually run with their results, and any limitations.
 - Link the issue with `Closes #<number>`.
 - All required checks (`validate`, `e2e-vite`, `e2e-next`) must pass.
-- Do not introduce a runtime dependency in the CLI without a real reason (`@clack/prompts` is the only runtime dependency).
+- Do not introduce a runtime dependency in the CLI without a real reason; the runtime dependencies are `@clack/prompts`, `tinyexec`, `mri` and `picocolors`.
 - Do not reintroduce version anchors or CLI-owned project metadata in generated projects: official generator pins are preserved, CLI-added packages use standard pnpm ranges, and generated projects have no forced `engines`, `packageManager` or `.nvmrc`.
 - Keep `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`, `docs/RELEASING.md` and `CHANGELOG.md` consistent with the change; document notable user-facing changes under `## [Unreleased]` in `CHANGELOG.md`.
 

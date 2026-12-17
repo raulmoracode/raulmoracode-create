@@ -35,9 +35,10 @@ OpenCode.
   Engines: **Node >= 24** (`.nvmrc` = `24`).
 - Current `package.json` version: **1.5.1** (the next release is **2.0.0**;
   releases are handled in a separate release PR).
-- Minimal own stack: only `@clack/prompts` as a dependency; `@biomejs/biome`,
-  `typescript`, `vitest`, `@types/node` as devDependencies. **Do not add CLI
-  dependencies without a real reason.**
+- Minimal own stack: runtime dependencies are `@clack/prompts` (prompts),
+  `tinyexec` (external commands), `mri` (CLI flags) and `picocolors` (terminal
+  colors); `@biomejs/biome`, `typescript`, `vitest`, `@types/node` are
+  devDependencies. **Do not add CLI dependencies without a real reason.**
 - Versions of this repo's own dependencies are **always exact, no `^` or `~`**.
   Generated projects are different: see §6 for the no-version-anchors rule.
 - **All CLI messages and generated documentation are in English permanently**
@@ -92,7 +93,7 @@ src/
 │                       # editorconfig, env-example, error-pages, extras, gitignore, husky,
 │                       # license, open-editors, opencode, playwright, tailwind, testing, workspace)
 └── utils/
-    ├── exec.ts         # ONLY external-process execution path (spawn)
+    ├── exec.ts         # ONLY external-process execution path (tinyexec)
     ├── filesystem.ts   # ONLY file I/O (read/write/mkdir/chmod/rm/JSONC)
     └── validation.ts   # project name, GitHub URL, framework, license holder, Node version
 ```
@@ -125,10 +126,13 @@ Rules:
   does `chmod 0o755`, `parseJsonc` handles tsconfigs with comments, `removeEmptyDir`
   only removes an empty directory, `removeIfExists` is recursive/forced.
 - **All external processes go through `utils/exec.ts`**: it is the only module
-  that imports `node:child_process`. Always pass an **args array**, never string
-  interpolation. `exec` resolves `.cmd` on win32 (`cmd` → `cmd.exe`, `wt` →
-  `wt.exe`). `ExecError` carries `command`, `args`, `code`, `signal`, `stdout`,
-  `stderr`, `spawnError`.
+  that imports `tinyexec`; no module imports `node:child_process` directly.
+  Always pass an **args array**, never string interpolation. `exec` wraps
+  `tinyexec`'s `x()` with `throwOnError: false`, `nodePath: false` and
+  `stdio: ["ignore", "pipe", "pipe"]`, streams output when `verbose` is set,
+  and maps non-zero exits/signals/spawn errors to `ExecError` (`command`, `args`,
+  `code`, `signal`, `stdout`, `stderr`, `spawnError`). `resolveCommand` resolves
+  `.cmd` on win32 (`cmd` → `cmd.exe`, `wt` → `wt.exe`).
 - **Open-editor pure logic lives in `config/open-editors.ts`** (argument arrays,
   shell/AppleScript quoting, terminal candidates per platform); the effectful
   wrappers `openInVsCode` / `openInOpencode` live in
@@ -142,9 +146,9 @@ Rules:
   Spanish CLI strings or messages.
 - `tests/layer-invariants.test.ts` enforces the static import rules above: Clack
   only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`,
-  `child_process` only in `utils/exec.ts`, `config/` does no I/O and never
-  imports `utils/filesystem`/`utils/exec`, and `git/` never imports
-  `config/husky` or `config/commitlint`.
+  `tinyexec` only in `utils/exec.ts` (no module imports `node:child_process`),
+  `config/` does no I/O and never imports `utils/filesystem`/`utils/exec`, and
+  `git/` never imports `config/husky` or `config/commitlint`.
 
 ## 4. Execution flow (`src/cli/run.ts` — the orchestrator, read it first)
 
@@ -242,8 +246,10 @@ warning (retry, or manual `git -C "./<name>" push -u origin main` after a push
 failure), then `process.exit(1)`; signal cancellations (`SIGINT`/`SIGTERM`)
 exit `130`.
 
-`src/cli/output.ts` provides the Clack output helpers: `showIntro`, `showInfo`,
-`showError`, `showWarning`, `showSummary`, `showFarewell`. `run.ts` imports Clack
+`src/cli/args.ts` parses flags with `mri` (`--verbose`, `-h`/`--help`,
+`-V`/`--version`; positional and unknown arguments ignored). `src/cli/output.ts`
+provides the Clack output helpers (`showIntro`, `showInfo`, `showError`,
+`showWarning`, `showSummary`, `showFarewell`) with `picocolors` highlights. `run.ts` imports Clack
 `intro`/`log`/`tasks` directly (allowed: it is in `cli/`) and uses the helpers
 for summary/warnings/farewell/info.
 
@@ -477,8 +483,8 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
 | `recovery.test.ts` | `shouldRemoveProjectDir` decision table (all non-push tasks true, push false, null false); `run()` integration: mid-task failure removes the generated dir and exits 1; pre-task failure restores a reused empty dir and exits 1 |
 | `error-handling.test.ts` | mocked `exec`: spawn errors for pnpm/git produce `ExecError`, non-zero exit carries code/stderr; `remoteHasDivergentCommits` for divergent/ancestor/missing remote/same commit cases; `PreflightError` message; invalid GitHub URL rejected before execution; `REMOTE_CONFLICT_MESSAGE` asks to review without destructive push |
 | `git.test.ts` | git arg builders (`init`, `branch -M main`, `remote add origin`, `add .`, `commit -m`, `push -u origin main` without force); real Git integration in temp dirs: init on `main`, remote add, initial commit message, push to a bare repo |
-| `exec.test.ts` | real `exec`: stdout capture, non-zero rejection, stderr, missing binary `spawnError`, `cwd`, args-array passing without interpolation; `resolveCommand` per platform; `formatCommand` |
-| `layer-invariants.test.ts` | static import scan over all `src/`: Clack only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`, `child_process` only in `utils/exec.ts`, `config/` no I/O and never imports filesystem/exec, `git/` never imports Husky/Commitlint config |
+| `exec.test.ts` | real `exec` through tinyexec: stdout capture, non-zero rejection, stderr, missing binary `spawnError`, `cwd`, args-array passing without interpolation; `resolveCommand` per platform; `formatCommand` |
+| `layer-invariants.test.ts` | static import scan over all `src/`: Clack only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`, `tinyexec` only in `utils/exec.ts` (and no direct `node:child_process` import), `config/` no I/O and never imports filesystem/exec, `git/` never imports Husky/Commitlint config |
 | `license.test.ts` | exact license choices and `isLicenseChoice`; `licenseField` (null for `none`); `licenseDisplayName` (`UNLICENSED` → Proprietary, `none` → None); `licenseFileContent` null for `none`, distinct texts with family markers, holder/year copyright, LF single trailing newline, GPL warranty sections and header fill |
 | `open-editors.test.ts` | pure helpers: VS Code args, POSIX shell quoting, AppleScript escaping, manual OpenCode command per platform; terminal candidates (macOS `osascript`, ordered Linux, Windows `wt`/`cmd`, unsupported `[]`); `openInVsCode` success/missing/generic warnings; `openInOpencode` success, fallback after failure, all-fail warning, unsupported-platform warning, verbose propagation |
 | `ci-workflow.test.ts` | repo `.github/workflows/ci.yml`: step order across all jobs, `main` push + PR triggers, read-only permissions, Node 24 + pnpm cache, frozen-lockfile install, `e2e-vite` and `e2e-next` jobs with `E2E_FRAMEWORK`, no force push/history rewrite |

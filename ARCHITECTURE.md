@@ -6,7 +6,7 @@
 
 - Generate a standalone project with a fixed, useful baseline and a small set of opt-in extras.
 - Never tie generated projects to the CLI's versions, files or infrastructure: no CLI-owned project metadata, no forced `engines`, `packageManager` or `.nvmrc`, no imposed exact dependency pins.
-- Keep the CLI small: `@clack/prompts` is the only runtime dependency; everything else is dev tooling.
+- Keep the CLI small: four focused runtime dependencies (`@clack/prompts` for prompts, `tinyexec` for external commands, `mri` for CLI flags, `picocolors` for terminal colors); everything else is dev tooling.
 - All CLI messages and generated documentation are in English permanently.
 
 ## Layers
@@ -24,7 +24,7 @@ src/
 │                       # (init, commit, remote, push)
 ├── config/             # pure templates and constants, no I/O: functions returning strings
 └── utils/
-    ├── exec.ts         # the only external-process path (spawn, argv arrays)
+    ├── exec.ts         # the only external-process path (tinyexec, argv arrays)
     ├── filesystem.ts   # the only file I/O path (read/write/mkdir/chmod/rm/JSONC)
     └── validation.ts   # pure input validation
 ```
@@ -33,7 +33,7 @@ src/
 
 - Clack is imported only from `cli/` and `prompts/`.
 - Only `utils/filesystem.ts` imports `node:fs`; all file I/O goes through its helpers.
-- Only `utils/exec.ts` imports `node:child_process`; every external command is passed as an argument array, never an interpolated command string.
+- Only `utils/exec.ts` imports `tinyexec` (no module imports `node:child_process` directly); every external command is passed as an argument array, never an interpolated command string. CLI flags are parsed with `mri` in `cli/args.ts` and terminal output is highlighted with `picocolors` in `cli/output.ts` and `cli/args.ts`.
 - `config/` performs no I/O and never imports the filesystem or process helpers.
 - `git/` contains only git logic (no Husky or Commitlint logic); Husky activation is orchestrated from `cli/run.ts` after `git init`.
 

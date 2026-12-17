@@ -79,8 +79,10 @@ describe("package metadata", () => {
     expect(pkg.scripts.prepublishOnly).toBe("pnpm build");
   });
 
-  it("pins @clack/prompts and every dependency to exact versions", () => {
-    expect(pkg.dependencies["@clack/prompts"]).toBeDefined();
+  it("pins the runtime dependencies and every dependency to exact versions", () => {
+    for (const name of ["@clack/prompts", "mri", "picocolors", "tinyexec"]) {
+      expect(pkg.dependencies[name], name).toBeDefined();
+    }
     for (const [name, version] of Object.entries(pkg.dependencies)) {
       expect(version, name).toMatch(exactVersion);
       expect(version, name).not.toMatch(/^[\^~]/);
