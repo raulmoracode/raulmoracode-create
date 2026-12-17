@@ -54,8 +54,9 @@ All prompts are in English. The order is:
 2. **Project name:** validated lowercase name; creates `./<name>` in the current directory. If that directory exists and is empty it is reused; if it has content the CLI stops and never deletes it.
 3. **GitHub repository URL (optional):** leave empty for a local-only repository, or enter `https://github.com/<owner>/<repo>`. Trailing `/` and `.git` are removed. Credentials in URLs are rejected.
 4. **Extras:** a multiselect with nothing preselected — `shadcn`, `Raulmoracode registry` and `Raulmoracode theme`. Required dependencies cascade automatically (`theme` → `registry` → `shadcn`) and the CLI logs an info note for each implied extra.
-5. **License:** `MIT` (default), `Apache-2.0`, `BSD-3-Clause`, `GPL-3.0`, `Proprietary` (`UNLICENSED`) or `None`.
-6. **License holder:** only when the license is not `None`. There is no default value: the prompt has the placeholder `Your name`, and blank answers are rejected.
+5. **Base files:** a multiselect with all options preselected — `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md` and `.editorconfig`. Deselect any file you do not want generated; `AGENTS.md`, `README.md`, `CHANGELOG.md` and `LICENSE` remain in the fixed baseline.
+6. **License:** `MIT` (default), `Apache-2.0`, `BSD-3-Clause`, `GPL-3.0`, `Proprietary` (`UNLICENSED`) or `None`.
+7. **License holder:** only when the license is not `None`. There is no default value: the prompt has the placeholder `Your name`, and blank answers are rejected.
 
 If a repository URL was provided, access is checked with `git ls-remote` before any file is generated.
 
@@ -115,7 +116,7 @@ Always included:
 - **OpenCode:** `.opencode/opencode.json` pointing at the `@raulmoracode` skills catalog (`https://raulmoracode.github.io/raulmoracode-skills/`). `.gitignore` keeps `.opencode/` and `.env.example` trackable while ignoring `.env` and `.env.*`.
 - **`pnpm-workspace.yaml`:** `minimumReleaseAge: 10080` plus sorted `minimumReleaseAgeExclude` entries collected from `pnpm list --depth Infinity --json` after installation (plus `@raulmoracode/*` when the registry extra is selected).
 - **`pnpm-lock.yaml`** (the official generator pins and pnpm-added ranges are kept; no exact-pin normalization is applied).
-- **English project docs:** a short `README.md` (title, optional repository link, stack line, requirements, quick start, scripts table, Playwright browser note), a template `AGENTS.md` notice pointing at `@raulmoracode/create` and `.opencode/opencode.json`, plus minimal template `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `ARCHITECTURE.md`.
+- **English project docs:** a short `README.md` (title, optional repository link, stack line, requirements, quick start, scripts table, Playwright browser note) and a template `AGENTS.md` notice pointing at `@raulmoracode/create` and `.opencode/opencode.json` are always written. `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md` and `.editorconfig` are generated only when selected in the base-files prompt (all selected by default).
 - **`CHANGELOG.md`:** Keep a Changelog skeleton with `## [Unreleased]`.
 - **`LICENSE`:** per the selected license and holder (unless `None`).
 - **`.github/workflows/ci.yml`:** Node 24, pnpm 12.6.0, frozen install, `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm build`, Playwright Chromium install and `pnpm e2e` on pushes and pull requests.

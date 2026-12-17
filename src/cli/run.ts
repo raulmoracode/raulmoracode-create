@@ -36,6 +36,7 @@ import { createCommit } from "../git/commit.js";
 import { initRepository } from "../git/init.js";
 import { push, remoteHasDivergentCommits } from "../git/push.js";
 import { addRemote, lsRemote } from "../git/remote.js";
+import { promptBaseDocs } from "../prompts/base-docs.js";
 import { promptExtras } from "../prompts/extras.js";
 import { promptFramework } from "../prompts/framework.js";
 import { promptGitHubUrl } from "../prompts/github.js";
@@ -196,6 +197,7 @@ export async function run(options: RunOptions = {}): Promise<void> {
     for (const note of notes) {
       showInfo(note);
     }
+    const baseDocs = await promptBaseDocs();
     const license = await promptLicense();
     const holder = license === "none" ? null : await promptLicenseHolder();
 
@@ -236,13 +238,16 @@ export async function run(options: RunOptions = {}): Promise<void> {
           message("Configuring Git hooks");
           await configureGitHooks(projectDir);
           message("Writing editor and environment config");
-          await configureEditorconfig(projectDir);
+          if (baseDocs.editorconfig) {
+            await configureEditorconfig(projectDir);
+          }
           await configureEnvExample(projectDir, frameworkId);
           message("Writing documentation");
           await configureDocs(projectDir, {
             projectName,
             githubUrl,
             frameworkLabel: framework.label,
+            baseDocs,
           });
           message("Writing CHANGELOG");
           await configureChangelog(projectDir);

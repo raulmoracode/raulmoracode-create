@@ -11,6 +11,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 #### Added
 
+- **Selectable base files**: after the extras prompt, a second multiselect lets you choose whether to include `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md` and `.editorconfig` (all selected by default). Deselected files are not generated; `AGENTS.md`, `README.md`, `CHANGELOG.md` and `LICENSE` stay in the fixed baseline.
 - **License selection with a required holder prompt**: after the extras
   multiselect the CLI asks for `MIT` (default), `Apache-2.0`, `BSD-3-Clause`,
   `GPL-3.0`, `Proprietary` (`UNLICENSED`) or `None`. When a license is chosen,

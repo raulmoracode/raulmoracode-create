@@ -14,6 +14,7 @@ vi.mock("@clack/prompts", () => ({
   isCancel: () => false,
 }));
 
+import { promptBaseDocs } from "../src/prompts/base-docs.js";
 import { promptExtras } from "../src/prompts/extras.js";
 import { promptFramework } from "../src/prompts/framework.js";
 import { promptGitHubUrl } from "../src/prompts/github.js";
@@ -239,6 +240,66 @@ describe("open prompts", () => {
       active: "Yes",
       inactive: "No",
       initialValue: true,
+    });
+  });
+});
+
+describe("promptBaseDocs", () => {
+  it("offers the five optional files with all preselected", async () => {
+    multiselectMock.mockResolvedValueOnce([
+      "codeOfConduct",
+      "contributing",
+      "security",
+      "architecture",
+      "editorconfig",
+    ]);
+    await expect(promptBaseDocs()).resolves.toEqual({
+      codeOfConduct: true,
+      contributing: true,
+      security: true,
+      architecture: true,
+      editorconfig: true,
+    });
+    const options = multiselectMock.mock.calls.at(-1)?.[0] as {
+      message: string;
+      initialValues: string[];
+      options: Array<{ value: string; label: string }>;
+    };
+    expect(options.message).toBe(
+      "Which base files do you want to include? (space to toggle)",
+    );
+    expect(options.initialValues).toEqual([
+      "codeOfConduct",
+      "contributing",
+      "security",
+      "architecture",
+      "editorconfig",
+    ]);
+    expect(options.options.map((option) => option.value)).toEqual([
+      "codeOfConduct",
+      "contributing",
+      "security",
+      "architecture",
+      "editorconfig",
+    ]);
+  });
+
+  it("maps deselected files to false and allows selecting none", async () => {
+    multiselectMock.mockResolvedValueOnce(["contributing", "editorconfig"]);
+    await expect(promptBaseDocs()).resolves.toEqual({
+      codeOfConduct: false,
+      contributing: true,
+      security: false,
+      architecture: false,
+      editorconfig: true,
+    });
+    multiselectMock.mockResolvedValueOnce([]);
+    await expect(promptBaseDocs()).resolves.toEqual({
+      codeOfConduct: false,
+      contributing: false,
+      security: false,
+      architecture: false,
+      editorconfig: false,
     });
   });
 });
