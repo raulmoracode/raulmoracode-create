@@ -11,7 +11,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 #### Added
 
-- **AI-agent friendly CLI**: non-interactive flags for every prompt (`--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder`), `--yes`/`-y` for fully prompt-free deterministic runs (defaults: `vite`, no extras, all base files, `MIT`, no GitHub, no openings; requires `--name` and `--holder` unless license `None`), and `--no-open` to skip opening prompts. Invalid flags fail fast in English. Added an Agent Skill at `skills/raulmoracode-create/SKILL.md` with CLI and generated-project references, shipped in the npm tarball.
+- **AI-agent friendly CLI**: non-interactive flags for every prompt (`--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder`), `--yes`/`-y` for fully prompt-free deterministic runs (defaults: `vite`, no extras, all base files, `MIT`, no GitHub, no openings; requires `--name` and `--holder` unless license `None`), and `--no-open` to skip opening prompts. Invalid flags fail fast in English. The `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog, not in the npm tarball.
 - **Selectable base files**: after the extras prompt, a second multiselect lets you choose whether to include `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md` and `.editorconfig` (all selected by default). Deselected files are not generated; `AGENTS.md`, `README.md`, `CHANGELOG.md` and `LICENSE` stay in the fixed baseline.
 - **License selection with a required holder prompt**: after the extras
   multiselect the CLI asks for `MIT` (default), `Apache-2.0`, `BSD-3-Clause`,

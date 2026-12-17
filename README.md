@@ -48,7 +48,7 @@ The CLI is creation-only and works from any directory. Unknown arguments are ign
 
 ### AI agents (non-interactive)
 
-AI coding agents can skip all prompts with `--yes` and explicit flags. The Agent Skill for assistants lives at [`skills/raulmoracode-create/SKILL.md`](skills/raulmoracode-create/SKILL.md) (with references in `skills/raulmoracode-create/references/`).
+AI coding agents can skip all prompts with `--yes` and explicit flags. The `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog (`https://raulmoracode.github.io/raulmoracode-skills/`), not in this package.
 
 ```bash
 raulmoracode-create --yes --framework vite --name my-app \

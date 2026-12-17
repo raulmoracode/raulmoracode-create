@@ -48,8 +48,8 @@ describe("package metadata", () => {
     });
   });
 
-  it("publishes dist, README.md, LICENSE and the Agent Skill", () => {
-    for (const file of ["dist", "README.md", "LICENSE", "skills"]) {
+  it("publishes dist, README.md and LICENSE", () => {
+    for (const file of ["dist", "README.md", "LICENSE"]) {
       expect(pkg.files).toContain(file);
     }
   });

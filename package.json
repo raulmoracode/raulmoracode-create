@@ -38,8 +38,7 @@
   "files": [
     "dist",
     "README.md",
-    "LICENSE",
-    "skills"
+    "LICENSE"
   ],
   "scripts": {
     "build": "tsdown",

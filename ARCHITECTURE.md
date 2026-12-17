@@ -58,7 +58,7 @@ Any failure removes the generated directory only when everything in it was creat
 
 ## AI-agent friendliness
 
-The CLI can run non-interactively for AI assistants: `--yes` (`-y`) never prompts and uses deterministic defaults, while `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder` and `--no-open` let an agent set each answer explicitly. Pure flag parsers live in `src/cli/options.ts`; invalid values fail in English before any write. An Agent Skill modeled on Rattail's approach ships in `skills/raulmoracode-create/` (`SKILL.md` and references for CLI flags and generated project) and is included in the npm tarball via `package.json` `files`.
+The CLI can run non-interactively for AI assistants: `--yes` (`-y`) never prompts and uses deterministic defaults, while `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder` and `--no-open` let an agent set each answer explicitly. Pure flag parsers live in `src/cli/options.ts`; invalid values fail in English before any write. The `raulmoracode-create` Agent Skill modeled on Rattail's approach lives in the `raulmoracode-skills` catalog, not in this repository or its npm tarball.
 
 ## Build and packaging
 

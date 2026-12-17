@@ -125,7 +125,7 @@ jobs:
         run: |
           entry="$(node -p "require('./package.json').bin['raulmoracode-create']")"
           listing="$(npm publish --dry-run --json)"
-          for expected in "$entry" "package.json" "README.md" "LICENSE" "skills/raulmoracode-create/SKILL.md"; do
+          for expected in "$entry" "package.json" "README.md" "LICENSE"; do
             if ! grep -q "\"path\": \"${expected#./}\"" <<< "$listing"; then
               echo "::error::$expected would not ship in the tarball."
               exit 1

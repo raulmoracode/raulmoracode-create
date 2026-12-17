@@ -110,11 +110,7 @@ describe("publish workflow", () => {
     expect(yaml).toContain("npm publish --dry-run --json");
     expect(yaml).toContain("npm pack --pack-destination");
     expect(yaml).toContain("sha256sum");
-    for (const required of [
-      "README.md",
-      "LICENSE",
-      "skills/raulmoracode-create/SKILL.md",
-    ]) {
+    for (const required of ["README.md", "LICENSE"]) {
       expect(yaml).toContain(`"${required}"`);
     }
   });
