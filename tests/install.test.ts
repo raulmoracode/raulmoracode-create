@@ -1,4 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type ExtrasSelection, NO_EXTRAS } from "../src/config/extras.js";
+import { getFramework } from "../src/frameworks/index.js";
+import { installDependencies } from "../src/generators/configure-project.js";
+import { joinPath } from "../src/utils/filesystem.js";
 
 const execMock = vi.hoisted(() => vi.fn());
 
@@ -7,147 +13,154 @@ vi.mock("../src/utils/exec.js", async (importOriginal) => {
   return { ...actual, exec: execMock };
 });
 
-import { nextFramework } from "../src/frameworks/next.js";
-import { viteFramework } from "../src/frameworks/vite.js";
-import { installDependencies } from "../src/generators/configure-project.js";
-import { ExecError } from "../src/utils/exec.js";
+const vite = getFramework("vite");
+const next = getFramework("next");
 
-function argsOf(call: unknown[]): { command: string; args: string[] } {
-  const [command, args] = call as [string, string[]];
-  return { command, args };
+const BASE_DEV = [
+  "@biomejs/biome",
+  "vitest",
+  "@testing-library/react",
+  "@testing-library/dom",
+  "jsdom",
+  "@playwright/test",
+  "husky",
+  "@commitlint/cli",
+  "@commitlint/config-conventional",
+];
+const VITE_TAILWIND = ["tailwindcss", "@tailwindcss/vite"];
+const NEXT_TAILWIND = ["tailwindcss", "@tailwindcss/postcss", "postcss"];
+
+interface RecordedCall {
+  command: string;
+  args: string[];
+  options: { cwd?: string; verbose?: boolean };
 }
 
-afterEach(() => {
+let projectDir = "";
+
+beforeEach(async () => {
   execMock.mockReset();
+  execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+  projectDir = await mkdtemp(joinPath(tmpdir(), "raulmoracode-install-"));
 });
 
+afterEach(async () => {
+  await rm(projectDir, { recursive: true, force: true });
+});
+
+function recordedCalls(): RecordedCall[] {
+  return execMock.mock.calls.map(([command, args, options]) => ({
+    command: command as string,
+    args: args as string[],
+    options: (options ?? {}) as { cwd?: string; verbose?: boolean },
+  }));
+}
+
 describe("installDependencies", () => {
-  it("runs pnpm install, pnpm add and pnpm add -D against the project directory", async () => {
-    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    await installDependencies("/tmp/my-project", viteFramework, false);
+  it("installs base deps first and skips the runtime add with no extras (vite)", async () => {
+    await installDependencies(projectDir, vite, true, NO_EXTRAS);
 
-    expect(execMock).toHaveBeenCalledTimes(3);
+    const calls = recordedCalls();
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual({
+      command: "pnpm",
+      args: ["install", "--no-frozen-lockfile"],
+      options: { cwd: projectDir, verbose: true },
+    });
+    expect(calls[1]?.command).toBe("pnpm");
+    expect(calls[1]?.args).toEqual([
+      "add",
+      "-D",
+      ...BASE_DEV,
+      ...VITE_TAILWIND,
+    ]);
+    expect(calls[1]?.options).toEqual({ cwd: projectDir, verbose: true });
+    expect(calls[1]?.args).not.toContain("clsx");
+    expect(calls[1]?.args).not.toContain("tailwind-merge");
+    expect(calls[1]?.args).not.toContain("tw-animate-css");
+  });
 
-    const [first, second, third] = execMock.mock.calls.map(argsOf);
-    expect(first.command).toBe("pnpm");
-    expect(first.args).toEqual(["install", "--no-frozen-lockfile"]);
-    expect(second.command).toBe("pnpm");
-    expect(second.args[0]).toBe("add");
-    expect(second.args).toContain("zustand@5.0.15");
-    expect(second.args).toContain("react-hook-form@7.89.0");
-    expect(second.args).toContain("zod@4.6.5");
-    expect(second.args).toContain("@tanstack/react-query@5.104.0");
-    expect(third.command).toBe("pnpm");
-    expect(third.args[0]).toBe("add");
-    expect(third.args).toContain("-D");
-    expect(third.args).toContain("tailwindcss@4.3.3");
-    expect(third.args).toContain("@tailwindcss/vite@4.3.3");
-    expect(third.args).toContain("@biomejs/biome@2.5.14");
-    expect(third.args).toContain("vitest@5.0.2");
-    expect(third.args).toContain("@testing-library/react@16.3.3");
-    expect(third.args).toContain("@testing-library/dom@10.4.2");
-    expect(third.args).toContain("@playwright/test@1.64.0");
-    expect(third.args).toContain("clsx@2.1.1");
-    expect(third.args).toContain("tailwind-merge@3.7.0");
-    expect(third.args).toContain("class-variance-authority@0.7.1");
-    expect(third.args).toContain("husky@9.1.7");
-    expect(third.args).toContain("@commitlint/cli@21.2.3");
-    expect(third.args).toContain("@commitlint/config-conventional@21.2.3");
+  it("uses next tailwind dev dependencies when framework is next", async () => {
+    await installDependencies(projectDir, next, false, NO_EXTRAS);
 
-    for (const call of execMock.mock.calls) {
-      expect(call[2]).toMatchObject({ cwd: "/tmp/my-project" });
+    const calls = recordedCalls();
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toEqual({
+      command: "pnpm",
+      args: ["install", "--no-frozen-lockfile"],
+      options: { cwd: projectDir, verbose: false },
+    });
+    expect(calls[1]?.args).toEqual([
+      "add",
+      "-D",
+      ...BASE_DEV,
+      ...NEXT_TAILWIND,
+    ]);
+    expect(calls[1]?.options).toEqual({ cwd: projectDir, verbose: false });
+  });
+
+  it("adds shadcn runtime deps before dev deps when shadcn is selected", async () => {
+    const extras: ExtrasSelection = {
+      shadcn: true,
+      registry: false,
+      theme: false,
+    };
+
+    await installDependencies(projectDir, vite, true, extras);
+
+    const calls = recordedCalls();
+    expect(calls).toHaveLength(3);
+    expect(calls.map((call) => call.args)).toEqual([
+      ["install", "--no-frozen-lockfile"],
+      ["add", "clsx", "tailwind-merge"],
+      ["add", "-D", ...BASE_DEV, ...VITE_TAILWIND],
+    ]);
+    for (const call of calls) {
+      expect(call.command).toBe("pnpm");
+      expect(call.options).toEqual({ cwd: projectDir, verbose: true });
+    }
+    expect(calls[2]?.args).not.toContain("tw-animate-css");
+  });
+
+  it("includes tw-animate-css in dev deps only when theme is selected (next)", async () => {
+    const extras: ExtrasSelection = {
+      shadcn: true,
+      registry: true,
+      theme: true,
+    };
+
+    await installDependencies(projectDir, next, false, extras);
+
+    const calls = recordedCalls();
+    expect(calls).toHaveLength(3);
+    expect(calls.map((call) => call.args)).toEqual([
+      ["install", "--no-frozen-lockfile"],
+      ["add", "clsx", "tailwind-merge"],
+      ["add", "-D", ...BASE_DEV, ...NEXT_TAILWIND, "tw-animate-css"],
+    ]);
+    for (const call of calls) {
+      expect(call.command).toBe("pnpm");
+      expect(call.options).toEqual({ cwd: projectDir, verbose: false });
     }
   });
 
-  it("includes Git hooks dependencies for next.js without changing install order", async () => {
-    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    await installDependencies("/tmp/my-app", nextFramework, false);
-
-    expect(execMock).toHaveBeenCalledTimes(3);
-    const [first, second, third] = execMock.mock.calls.map(argsOf);
-    expect(first.args).toEqual(["install", "--no-frozen-lockfile"]);
-    expect(second.args[0]).toBe("add");
-    expect(third.args[0]).toBe("add");
-    expect(third.args).toContain("-D");
-    expect(third.args).toContain("husky@9.1.7");
-    expect(third.args).toContain("@commitlint/cli@21.2.3");
-    expect(third.args).toContain("@commitlint/config-conventional@21.2.3");
-  });
-
-  it("skips deselected techs without changing the install order", async () => {
-    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    await installDependencies("/tmp/my-project", viteFramework, false, {
-      tailwind: false,
-      shadcn: false,
-      theme: false,
-      "tanstack-query": false,
-      zustand: false,
-      forms: false,
-      biome: false,
-      testing: false,
-      playwright: false,
-      husky: false,
-      vscode: false,
-    });
-
-    // Only `pnpm install` runs: template pins come from patchPackageJson,
-    // and every additional runtime/dev dep was deselected (bare `pnpm add`
-    // with no packages would fail, so empty adds are skipped).
-    expect(execMock).toHaveBeenCalledTimes(1);
-    const [first] = execMock.mock.calls.map(argsOf);
-    expect(first.command).toBe("pnpm");
-    expect(first.args).toEqual(["install", "--no-frozen-lockfile"]);
-  });
-
-  it("installs only the selected techs", async () => {
-    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    await installDependencies("/tmp/my-project", viteFramework, false, {
-      tailwind: false,
+  it("passes only bare package names without version suffixes or duplicates", async () => {
+    await installDependencies(projectDir, next, false, {
       shadcn: true,
-      theme: false,
-      "tanstack-query": false,
-      zustand: true,
-      forms: false,
-      biome: true,
-      testing: false,
-      playwright: false,
-      husky: false,
-      vscode: false,
+      registry: true,
+      theme: true,
     });
 
-    expect(execMock).toHaveBeenCalledTimes(3);
-    const [, second, third] = execMock.mock.calls.map(argsOf);
-    expect(second.args).toContain("zustand@5.0.15");
-    expect(second.args).not.toContain("react-hook-form@7.89.0");
-    expect(third.args).toContain("@biomejs/biome@2.5.14");
-    expect(third.args).toContain("clsx@2.1.1");
-    expect(third.args).not.toContain("vitest@5.0.2");
-    expect(third.args).not.toContain("husky@9.1.7");
-    expect(third.args).not.toContain("tailwindcss@4.3.3");
-  });
-
-  it("uses the PostCSS Tailwind plugin for next.js", async () => {
-    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    await installDependencies("/tmp/my-app", nextFramework, false);
-    const third = argsOf(execMock.mock.calls[2]);
-    expect(third.args).toContain("@tailwindcss/postcss@4.3.3");
-    expect(third.args).not.toContain("@tailwindcss/vite@4.3.3");
-  });
-
-  it("propagates ExecError when pnpm is not available", async () => {
-    execMock.mockRejectedValue(
-      new ExecError({
-        command: "pnpm",
-        args: ["install"],
-        code: null,
-        signal: null,
-        stdout: "",
-        stderr: "",
-        spawnError: "ENOENT",
-      }),
-    );
-    await expect(
-      installDependencies("/tmp/my-project", viteFramework, false),
-    ).rejects.toThrow(ExecError);
+    const packages = recordedCalls()
+      .filter((call) => call.args[0] === "add")
+      .flatMap((call) => call.args.slice(1).filter((token) => token !== "-D"));
+    expect(packages).toContain("clsx");
+    expect(packages).toContain("tailwind-merge");
+    expect(packages).toContain("tw-animate-css");
+    for (const name of packages) {
+      expect(name, name).not.toMatch(/@\d+\.\d+/);
+      expect(name, name).not.toMatch(/[\s^~<>]/);
+    }
+    expect(new Set(packages).size).toBe(packages.length);
   });
 });

@@ -71,19 +71,7 @@ vi.mock("@clack/prompts", () => ({
     },
   ),
   select: vi.fn(async () => selectAnswers.shift() ?? "MIT"),
-  multiselect: vi.fn(async () => [
-    "tailwind",
-    "shadcn",
-    "theme",
-    "tanstack-query",
-    "zustand",
-    "forms",
-    "biome",
-    "testing",
-    "playwright",
-    "husky",
-    "vscode",
-  ]),
+  multiselect: vi.fn(async () => ["shadcn", "registry", "theme"]),
   text: vi.fn(async () => answers.shift() ?? "my-project"),
   confirm: vi.fn(async () => false),
   cancel: vi.fn(),
@@ -183,8 +171,9 @@ e2e("end-to-end project creation", () => {
       scripts: Record<string, string>;
       dependencies: Record<string, string>;
       devDependencies: Record<string, string>;
-      packageManager: string;
-      engines: Record<string, string>;
+      license?: string;
+      packageManager?: string;
+      engines?: Record<string, string>;
     };
     expect(pkg.name).toBe("my-project");
     expect(pkg.author).toEqual({
@@ -197,35 +186,201 @@ e2e("end-to-end project creation", () => {
       url: "https://github.com/raulmoracode/my-project",
     });
     expect(pkg.license).toBe("MIT");
-    const license = await readFile(join(projectDir, "LICENSE"), "utf8");
-    expect(license.startsWith("MIT License\n")).toBe(true);
-    expect(license).toContain("Raul Mora");
     expect(pkg.scripts.test).toBe("vitest");
     expect(pkg.scripts.check).toBe("biome check .");
     expect(pkg.scripts.prepare).toBe("husky");
+    expect(pkg.scripts.e2e).toBe("playwright test");
     expect(pkg.scripts.typecheck).toBe(
       process.env.E2E_FRAMEWORK === "next"
         ? "next typegen && tsc --noEmit"
         : "tsc -b",
     );
-    expect(pkg.dependencies.react).toBe("19.3.0");
-    expect(pkg.dependencies.zustand).toBe("5.0.15");
-    expect(pkg.devDependencies.husky).toBe("9.1.7");
-    expect(pkg.devDependencies["@commitlint/cli"]).toBe("21.2.3");
-    expect(pkg.devDependencies["@commitlint/config-conventional"]).toBe(
-      "21.2.3",
+    expect(pkg.packageManager).toBeUndefined();
+    expect(pkg.engines).toBeUndefined();
+    expect(pkg.dependencies.react).toBeDefined();
+    expect(pkg.dependencies.zustand).toBeUndefined();
+    expect(pkg.dependencies.clsx).toBeDefined();
+    expect(pkg.dependencies["tailwind-merge"]).toBeDefined();
+    for (const dev of [
+      "@biomejs/biome",
+      "vitest",
+      "@testing-library/react",
+      "@testing-library/dom",
+      "jsdom",
+      "@playwright/test",
+      "husky",
+      "@commitlint/cli",
+      "@commitlint/config-conventional",
+      "tailwindcss",
+      "tw-animate-css",
+    ]) {
+      expect(pkg.devDependencies[dev], dev).toBeDefined();
+    }
+    // The CLI adds extras and base tooling with standard ranges via pnpm add
+    // and never rewrites the official generator's own pins into exact ones or
+    // vice versa.
+    expect(pkg.dependencies.clsx).toMatch(/^[\^~]/);
+    expect(pkg.dependencies["tailwind-merge"]).toMatch(/^[\^~]/);
+    expect(pkg.devDependencies["tw-animate-css"]).toMatch(/^[\^~]/);
+    expect(pkg.devDependencies["@playwright/test"]).toMatch(/^[\^~]/);
+    expect(pkg.devDependencies.husky).toMatch(/^[\^~]/);
+    expect(pkg.devDependencies["@commitlint/cli"]).toMatch(/^[\^~]/);
+    expect(pkg.devDependencies["@commitlint/config-conventional"]).toMatch(
+      /^[\^~]/,
     );
-    for (const [name, version] of Object.entries(pkg.devDependencies)) {
-      if (
-        name === "husky" ||
-        name === "@commitlint/cli" ||
-        name === "@commitlint/config-conventional"
-      ) {
-        expect(version, name).not.toMatch(/^[\^~]/);
+    if (process.env.E2E_FRAMEWORK === "vite") {
+      expect(pkg.devDependencies["@biomejs/biome"]).toMatch(/^[\^~]/);
+    }
+
+    const license = await readFile(join(projectDir, "LICENSE"), "utf8");
+    expect(license.startsWith("MIT License\n")).toBe(true);
+    expect(license).toContain("Raul Mora");
+
+    for (const file of [
+      ".editorconfig",
+      ".env.example",
+      ".opencode/opencode.json",
+      "biome.json",
+      "components.json",
+      "vitest.config.ts",
+      "playwright.config.ts",
+      "e2e/smoke.e2e.ts",
+      "src/lib/utils.ts",
+      "src/test/smoke.test.tsx",
+      ".husky/pre-commit",
+      ".husky/commit-msg",
+      "commitlint.config.ts",
+      ".github/workflows/ci.yml",
+      "CHANGELOG.md",
+      "AGENTS.md",
+      "SECURITY.md",
+      "CODE_OF_CONDUCT.md",
+      "CONTRIBUTING.md",
+      "ARCHITECTURE.md",
+      "README.md",
+    ]) {
+      expect(existsSync(join(projectDir, file)), file).toBe(true);
+    }
+    for (const removed of [
+      "raulmoracode.json",
+      ".nvmrc",
+      ".github/dependabot.yml",
+      ".github/pull_request_template.md",
+      ".vscode/settings.json",
+      "src/config/site.ts",
+      "src/lib/query-client.ts",
+    ]) {
+      expect(existsSync(join(projectDir, removed)), removed).toBe(false);
+    }
+
+    const generatedComponentsJson = await readFile(
+      join(projectDir, "components.json"),
+      "utf8",
+    );
+    expect(generatedComponentsJson).toContain(
+      "https://registry.raulmoracode.com/r/{name}.json",
+    );
+    const tsconfigFiles =
+      process.env.E2E_FRAMEWORK === "next"
+        ? ["tsconfig.json"]
+        : ["tsconfig.app.json", "tsconfig.json"];
+    for (const tsconfigFile of tsconfigFiles) {
+      const tsconfig = JSON.parse(
+        await readFile(join(projectDir, tsconfigFile), "utf8"),
+      ) as { compilerOptions?: { paths?: Record<string, string[]> } };
+      expect(
+        tsconfig.compilerOptions?.paths?.["@components/*"],
+        tsconfigFile,
+      ).toEqual(["./src/components/*"]);
+      expect(tsconfig.compilerOptions?.paths?.["@lib/*"], tsconfigFile).toEqual(
+        ["./src/lib/*"],
+      );
+      expect(
+        tsconfig.compilerOptions?.paths?.["@hooks/*"],
+        tsconfigFile,
+      ).toEqual(["./src/hooks/*"]);
+      expect(tsconfig.compilerOptions?.paths?.["@/*"], tsconfigFile).toEqual([
+        "./src/*",
+      ]);
+    }
+
+    expect(
+      await readFile(join(projectDir, ".husky", "pre-commit"), "utf8"),
+    ).toBe("pnpm check\npnpm test\n");
+    expect(
+      await readFile(join(projectDir, ".husky", "commit-msg"), "utf8"),
+    ).toBe('pnpm exec commitlint --edit "$1"\n');
+    const commitlintConfig = await readFile(
+      join(projectDir, "commitlint.config.ts"),
+      "utf8",
+    );
+    expect(commitlintConfig).toContain("@commitlint/config-conventional");
+
+    const ciWorkflow = await readFile(
+      join(projectDir, ".github", "workflows", "ci.yml"),
+      "utf8",
+    );
+    for (const expected of [
+      "name: CI",
+      "pnpm check",
+      "pnpm typecheck",
+      "pnpm test",
+      "pnpm build",
+      "pnpm exec playwright install --with-deps chromium",
+      "pnpm e2e",
+    ]) {
+      expect(ciWorkflow).toContain(expected);
+    }
+    const changelog = await readFile(join(projectDir, "CHANGELOG.md"), "utf8");
+    expect(changelog).toContain("# Changelog");
+    expect(changelog).toContain("## [Unreleased]");
+    if (process.platform !== "win32") {
+      const { stat } = await import("node:fs/promises");
+      for (const hook of ["pre-commit", "commit-msg"]) {
+        const mode = (await stat(join(projectDir, ".husky", hook))).mode;
+        expect(mode & 0o111).toBeGreaterThan(0);
       }
     }
-    expect(pkg.packageManager).toBe("pnpm@12.6.0");
-    expect(pkg.engines.node).toBe(">=24");
+
+    const agentsGuide = await readFile(join(projectDir, "AGENTS.md"), "utf8");
+    expect(agentsGuide).toContain("@raulmoracode/create");
+    expect(agentsGuide).toContain(".opencode/opencode.json");
+    expect(agentsGuide).not.toContain("## Skills");
+    expect(agentsGuide).not.toContain("## Project structure");
+    const readme = await readFile(join(projectDir, "README.md"), "utf8");
+    expect(readme).toContain("# my-project");
+    expect(readme).toContain("github.com/raulmoracode/my-project");
+    expect(readme).toContain("pnpm e2e");
+    expect(readme).toContain("pnpm exec playwright install");
+
+    expect(
+      existsSync(join(projectDir, ".oxlintrc.json")),
+      ".oxlintrc.json",
+    ).toBe(false);
+    expect(existsSync(join(projectDir, "node_modules")), "node_modules").toBe(
+      true,
+    );
+    expect(existsSync(join(projectDir, "yarn.lock")), "yarn.lock").toBe(false);
+
+    const workspace = await readFile(
+      join(projectDir, "pnpm-workspace.yaml"),
+      "utf8",
+    );
+    expect(workspace).toContain("minimumReleaseAge: 10080");
+    expect(workspace).toContain("minimumReleaseAgeExclude:");
+    expect(workspace).toMatch(/["']@raulmoracode\/\*["']/);
+    expect(workspace).toContain("react@");
+
+    const themedCss =
+      process.env.E2E_FRAMEWORK === "next"
+        ? join(projectDir, "src", "app", "globals.css")
+        : join(projectDir, "src", "index.css");
+    const css = await readFile(themedCss, "utf8");
+    expect(css).toContain("oklch");
+    expect(
+      existsSync(join(projectDir, "src", "package.json")),
+      "theme junk src/package.json",
+    ).toBe(false);
 
     if (process.env.E2E_FRAMEWORK === "next") {
       const errorPage = await readFile(
@@ -240,166 +395,6 @@ e2e("end-to-end project creation", () => {
       );
       expect(notFoundPage).toContain('<Link href="/"');
       expect(pkg.scripts.dev).toBe("next dev");
-      expect(pkg.dependencies.next).toBe("16.3.6");
-      expect(pkg.devDependencies["@tailwindcss/postcss"]).toBe("4.3.3");
-    } else {
-      expect(pkg.scripts.dev).toBe("vite");
-      expect(pkg.devDependencies.vite).toBe("8.3.1");
-      expect(pkg.devDependencies["@tailwindcss/vite"]).toBe("4.3.3");
-    }
-
-    for (const file of [
-      ".nvmrc",
-      ".editorconfig",
-      ".env.example",
-      ".opencode/opencode.json",
-      "biome.json",
-      "components.json",
-      "vitest.config.ts",
-      ".vscode/settings.json",
-      ".vscode/extensions.json",
-      "src/lib/query-client.ts",
-      "src/test/smoke.test.tsx",
-      ".husky/pre-commit",
-      ".husky/commit-msg",
-      "commitlint.config.ts",
-      ".github/workflows/ci.yml",
-      ".github/dependabot.yml",
-      "CHANGELOG.md",
-    ]) {
-      expect(existsSync(join(projectDir, file)), file).toBe(true);
-    }
-    // Pull request bodies come from the `git-pr` skill of the @raulmoracode
-    // skills catalog; the CLI no longer writes a repository-level template.
-    expect(
-      existsSync(join(projectDir, ".github", "pull_request_template.md")),
-      ".github/pull_request_template.md",
-    ).toBe(false);
-
-    const generatedComponentsJson = await readFile(
-      join(projectDir, "components.json"),
-      "utf8",
-    );
-    expect(generatedComponentsJson).toContain(
-      "https://registry.raulmoracode.com/r/{name}.json",
-    );
-    const generatedTsconfig = JSON.parse(
-      await readFile(join(projectDir, "tsconfig.json"), "utf8"),
-    ) as {
-      compilerOptions?: { paths?: Record<string, string[]> };
-    };
-    expect(generatedTsconfig.compilerOptions?.paths?.["@components/*"]).toEqual(
-      ["./src/components/*"],
-    );
-    expect(generatedTsconfig.compilerOptions?.paths?.["@lib/*"]).toEqual([
-      "./src/lib/*",
-    ]);
-
-    const preCommit = await readFile(
-      join(projectDir, ".husky", "pre-commit"),
-      "utf8",
-    );
-    expect(preCommit).toBe("pnpm check\npnpm test\n");
-    const commitMsg = await readFile(
-      join(projectDir, ".husky", "commit-msg"),
-      "utf8",
-    );
-    expect(commitMsg).toBe('pnpm exec commitlint --edit "$1"\n');
-    const commitlintConfig = await readFile(
-      join(projectDir, "commitlint.config.ts"),
-      "utf8",
-    );
-    expect(commitlintConfig).toContain("@commitlint/config-conventional");
-    expect(commitlintConfig).toContain("extends");
-    const ciWorkflow = await readFile(
-      join(projectDir, ".github", "workflows", "ci.yml"),
-      "utf8",
-    );
-    expect(ciWorkflow).toContain("name: CI");
-    expect(ciWorkflow).toContain("pnpm check");
-    expect(ciWorkflow).toContain("pnpm typecheck");
-    expect(ciWorkflow).toContain("pnpm test");
-    expect(ciWorkflow).toContain("pnpm build");
-    const changelog = await readFile(join(projectDir, "CHANGELOG.md"), "utf8");
-    expect(changelog).toContain("# Changelog");
-    expect(changelog).toContain("## [Unreleased]");
-    if (process.platform !== "win32") {
-      const { stat } = await import("node:fs/promises");
-      for (const hook of ["pre-commit", "commit-msg"]) {
-        const mode = (await stat(join(projectDir, ".husky", hook))).mode;
-        expect(mode & 0o111).toBeGreaterThan(0);
-      }
-    }
-    const agentsGuide = await readFile(join(projectDir, "AGENTS.md"), "utf8");
-    expect(agentsGuide).not.toContain("## Git hooks and commits");
-    expect(agentsGuide).toContain("## Skills");
-    expect(agentsGuide).toContain(
-      "https://raulmoracode.github.io/raulmoracode-skills/",
-    );
-    expect(agentsGuide).not.toContain("## Pull requests");
-    const readme = await readFile(join(projectDir, "README.md"), "utf8");
-    expect(readme).toContain("# my-project");
-    expect(readme).toContain("project generated with");
-    expect(readme).toContain("github.com/raulmoracode/my-project");
-    expect(
-      existsSync(join(projectDir, ".oxlintrc.json")),
-      ".oxlintrc.json",
-    ).toBe(false);
-    expect(existsSync(join(projectDir, "node_modules")), "node_modules").toBe(
-      true,
-    );
-    expect(existsSync(join(projectDir, "yarn.lock")), "yarn.lock").toBe(false);
-
-    const siteConfig = await readFile(
-      join(projectDir, "src", "config", "site.ts"),
-      "utf8",
-    );
-    expect(siteConfig).toContain('name: "my-project",');
-    expect(siteConfig).toContain('title: "my-project",');
-    expect(siteConfig).toContain('twitter: "@raulmoracode",');
-    expect(siteConfig).toContain('description: "",');
-    expect(siteConfig).toContain('author: "Raul Mora",');
-
-    const isNext = process.env.E2E_FRAMEWORK === "next";
-    const headOwner = await readFile(
-      isNext
-        ? join(projectDir, "src", "app", "layout.tsx")
-        : join(projectDir, "vite.config.ts"),
-      "utf8",
-    );
-    expect(headOwner).toContain("site } from");
-    expect(headOwner).toContain("config/site");
-    expect(headOwner).toContain("twitter:");
-    expect(headOwner).toContain(isNext ? "openGraph: {" : "og:title");
-    expect(headOwner).toContain(isNext ? "site.twitter" : "siteHead");
-
-    if (!isNext) {
-      const indexHtml = await readFile(join(projectDir, "index.html"), "utf8");
-      expect(indexHtml).not.toContain("<title>");
-      expect(indexHtml).toContain("src/config/site.ts");
-    }
-
-    const workspace = await readFile(
-      join(projectDir, "pnpm-workspace.yaml"),
-      "utf8",
-    );
-    expect(workspace).toContain("minimumReleaseAge: 10080");
-    expect(workspace).toContain("minimumReleaseAgeExclude:");
-    expect(workspace).toContain("@tanstack/query-core@5.104.0");
-    expect(workspace).toContain("'@raulmoracode/*'");
-
-    const themedCss =
-      process.env.E2E_FRAMEWORK === "next"
-        ? join(projectDir, "src", "app", "globals.css")
-        : join(projectDir, "src", "index.css");
-    expect(await readFile(themedCss, "utf8")).toContain("oklch");
-    expect(
-      existsSync(join(projectDir, "src", "package.json")),
-      "theme junk src/package.json",
-    ).toBe(false);
-    expect(pkg.devDependencies["tw-animate-css"]).toBe("1.4.0");
-
-    if (process.env.E2E_FRAMEWORK === "next") {
       const { readdir } = await import("node:fs/promises");
       expect(await readdir(join(projectDir, "public"))).toEqual([]);
       const pageTsx = await readFile(
@@ -411,33 +406,11 @@ e2e("end-to-end project creation", () => {
         existsSync(join(projectDir, "src", "app", "page.module.css")),
         "page.module.css",
       ).toBe(false);
-      expect(existsSync(join(projectDir, "AGENTS.md")), "AGENTS.md").toBe(true);
-      expect(await readFile(join(projectDir, "AGENTS.md"), "utf8")).toContain(
-        "`@raulmoracode/create`",
-      );
       expect(existsSync(join(projectDir, "CLAUDE.md")), "CLAUDE.md").toBe(
         false,
       );
-      const layout = await readFile(
-        join(projectDir, "src", "app", "layout.tsx"),
-        "utf8",
-      );
-      expect(layout).toContain('import { site } from "@/config/site";');
-      expect(layout).toContain("title: site.title,");
-      expect(layout).toContain(
-        "...(site.favicon ? { icons: { icon: site.favicon } } : {}),",
-      );
-      expect(
-        existsSync(join(projectDir, "src", "app", "favicon.ico")),
-        "default favicon.ico",
-      ).toBe(false);
     } else {
-      const indexHtml = await readFile(join(projectDir, "index.html"), "utf8");
-      expect(indexHtml).not.toContain("<title>");
-      expect(indexHtml).toContain("src/config/site.ts");
-      expect(
-        await readFile(join(projectDir, "vite.config.ts"), "utf8"),
-      ).toContain('import { site } from "./src/config/site.js";');
+      expect(pkg.scripts.dev).toBe("vite");
       const { readdir } = await import("node:fs/promises");
       expect(await readdir(join(projectDir, "public"))).toEqual([]);
       expect(await readdir(join(projectDir, "src", "assets"))).toEqual([]);
@@ -447,26 +420,13 @@ e2e("end-to-end project creation", () => {
       expect(await readFile(join(projectDir, "src", "App.css"), "utf8")).toBe(
         "",
       );
-      expect(existsSync(join(projectDir, "AGENTS.md")), "AGENTS.md").toBe(true);
-      expect(await readFile(join(projectDir, "AGENTS.md"), "utf8")).toContain(
-        "`@raulmoracode/create`",
-      );
-      const tsconfigApp = JSON.parse(
-        await readFile(join(projectDir, "tsconfig.app.json"), "utf8"),
-      ) as {
-        compilerOptions: { paths: Record<string, string[]> };
-      };
-      expect(tsconfigApp.compilerOptions.paths).toEqual({
-        "@/*": ["./src/*"],
-        "@components/*": ["./src/components/*"],
-        "@lib/*": ["./src/lib/*"],
-        "@hooks/*": ["./src/hooks/*"],
-      });
       const viteConfig = await readFile(
         join(projectDir, "vite.config.ts"),
         "utf8",
       );
       expect(viteConfig).toContain('"@": fileURLToPath(new URL("./src"');
+      expect(viteConfig).toContain("tailwindcss()");
+      expect(viteConfig).not.toContain("siteHead");
     }
 
     const gitLog = await runCommand(
@@ -476,8 +436,6 @@ e2e("end-to-end project creation", () => {
     );
     expect(gitLog.stdout.trim()).toBe("chore: initial project setup");
 
-    // The `.env.example` template must be committed (the `!.env.example`
-    // negation un-ignores it) while the `.env.*` pattern still ignores `.env`.
     const trackedEnv = await runCommand(
       "git",
       ["ls-files", ".env.example"],
@@ -489,8 +447,6 @@ e2e("end-to-end project creation", () => {
       runCommand("git", ["check-ignore", ".env.example"], projectDir),
     ).rejects.toThrow();
 
-    // The OpenCode config travels with the repo: the `.opencode/` negations
-    // keep it committed and never hidden by an ignore rule.
     const trackedOpencode = await runCommand(
       "git",
       ["ls-files", ".opencode/opencode.json"],
@@ -500,13 +456,6 @@ e2e("end-to-end project creation", () => {
     expect(
       await readFile(join(projectDir, ".opencode", "opencode.json"), "utf8"),
     ).toBe(opencodeConfigJson());
-    await expect(
-      runCommand(
-        "git",
-        ["check-ignore", ".opencode/opencode.json"],
-        projectDir,
-      ),
-    ).rejects.toThrow();
 
     const hooksPath = await runCommand(
       "git",
@@ -523,50 +472,25 @@ e2e("end-to-end project creation", () => {
       CI: "true",
     });
     await runCommand("pnpm", ["build"], projectDir);
+    const playwrightList = await runCommand(
+      "pnpm",
+      ["exec", "playwright", "test", "--list"],
+      projectDir,
+      { CI: "true" },
+    );
+    expect(playwrightList.stdout).toContain("smoke.e2e.ts");
 
     if (process.env.E2E_FRAMEWORK === "next") {
-      // Next picks both files up by convention, so the 404 route has to be part
-      // of the real build output.
       const built = await readdir(join(projectDir, ".next"), {
         recursive: true,
       });
       expect(built.some((entry) => entry.includes("not-found"))).toBe(true);
-    }
-
-    if (process.env.E2E_FRAMEWORK !== "next") {
+    } else {
       const builtHtml = await readFile(
         join(projectDir, "dist", "index.html"),
         "utf8",
       );
-      expect(builtHtml).toContain('<meta name="twitter:card"');
-      expect(builtHtml).toContain("summary_large_image");
-      expect(builtHtml).toContain("<title>my-project</title>");
-      expect(builtHtml).toContain('rel="icon"');
-      // description is empty by default, so no blank description meta is emitted
-      expect(builtHtml).not.toContain('name="description"');
-      // socialImage points at a local path the project owner provides
-      expect(builtHtml).toContain('name="og:image"');
-      expect(builtHtml).toContain('content="/imagen.png"');
-
-      // Crawlers cannot resolve a relative URL, so once the site has a URL the
-      // local path must be emitted absolute.
-      const sitePath = join(projectDir, "src", "config", "site.ts");
-      await writeFile(
-        sitePath,
-        (await readFile(sitePath, "utf8")).replace(
-          'url: "",',
-          'url: "https://neuro.example.com",',
-        ),
-        "utf8",
-      );
-      await runCommand("pnpm", ["build"], projectDir);
-      const deployed = await readFile(
-        join(projectDir, "dist", "index.html"),
-        "utf8",
-      );
-      expect(deployed).toContain(
-        'content="https://neuro.example.com/imagen.png"',
-      );
+      expect(builtHtml).toContain('<div id="root">');
     }
 
     const remoteRefs = await runCommand(

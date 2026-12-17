@@ -1,4 +1,5 @@
 import { intro, log, tasks } from "@clack/prompts";
+import { selectedExtraLabels } from "../config/extras.js";
 import { getFramework } from "../frameworks/index.js";
 import {
   configureBiome,
@@ -6,31 +7,25 @@ import {
 } from "../generators/configure-biome.js";
 import { configureChangelog } from "../generators/configure-changelog.js";
 import { configureCi } from "../generators/configure-ci.js";
-import { configureDependabot } from "../generators/configure-dependabot.js";
-import { configureEnvExample } from "../generators/configure-env-example.js";
-import { configureGitHooks } from "../generators/configure-git-hooks.js";
+import { configureDocs } from "../generators/configure-docs.js";
 import {
   augmentGitignore,
   configureEditorconfig,
-  configureNode,
-} from "../generators/configure-node.js";
+  configureEnvExample,
+} from "../generators/configure-env.js";
+import { configureGitHooks } from "../generators/configure-git-hooks.js";
 import { configureOpencode } from "../generators/configure-opencode.js";
 import { configurePlaywright } from "../generators/configure-playwright.js";
 import {
+  configureHuskyPrepare,
   installDependencies,
-  normalizePackageJson,
-  PNPM_VERSION,
   patchPackageJson,
-  REQUIRED_PNPM_MAJOR,
-  refreshPnpmWorkspaceExcludes,
   writeProjectLicense,
 } from "../generators/configure-project.js";
-import { configureReadme } from "../generators/configure-readme.js";
 import { configureShadcn } from "../generators/configure-shadcn.js";
-import { configureSite } from "../generators/configure-site.js";
 import { configureTesting } from "../generators/configure-testing.js";
 import { applyRegistryTheme } from "../generators/configure-theme.js";
-import { configureVscode } from "../generators/configure-vscode.js";
+import { configureWorkspace } from "../generators/configure-workspace.js";
 import { createProject } from "../generators/create-project.js";
 import { createCommit } from "../git/commit.js";
 import { initRepository } from "../git/init.js";
@@ -38,11 +33,11 @@ import { push, remoteHasDivergentCommits } from "../git/push.js";
 import { addRemote, lsRemote } from "../git/remote.js";
 import { promptAuthor } from "../prompts/author.js";
 import { promptOpenInVscode } from "../prompts/confirm.js";
+import { promptExtras } from "../prompts/extras.js";
 import { promptFramework } from "../prompts/framework.js";
 import { promptGitHubUrl } from "../prompts/github.js";
 import { promptLicense } from "../prompts/license.js";
 import { promptProjectName } from "../prompts/project.js";
-import { promptTechPreset } from "../prompts/tech.js";
 import { ExecError, exec } from "../utils/exec.js";
 import {
   ensureDir,
@@ -52,11 +47,8 @@ import {
   removeIfExists,
   resolvePath,
 } from "../utils/filesystem.js";
-import {
-  satisfiesNodeVersion,
-  satisfiesPnpmVersion,
-} from "../utils/validation.js";
-import { showFarewell, showSummary, showWarning } from "./output.js";
+import { satisfiesNodeVersion } from "../utils/validation.js";
+import { showFarewell, showInfo, showSummary, showWarning } from "./output.js";
 
 const MINIMUM_NODE_MAJOR = 24;
 
@@ -127,17 +119,11 @@ async function preflightChecks(verbose: boolean): Promise<void> {
       `${nodeCheck.error}\nInstala Node.js ${MINIMUM_NODE_MAJOR} LTS: https://nodejs.org`,
     );
   }
-  const pnpmVersion = await requireCommand(
+  await requireCommand(
     "pnpm",
     "Instala pnpm: https://pnpm.io/installation",
     verbose,
   );
-  const pnpmCheck = satisfiesPnpmVersion(pnpmVersion, REQUIRED_PNPM_MAJOR);
-  if (!pnpmCheck.valid) {
-    throw new PreflightError(
-      `${pnpmCheck.error}\nInstala pnpm ${PNPM_VERSION}: corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate  (o: npm install -g pnpm@${PNPM_VERSION})`,
-    );
-  }
   await requireCommand(
     "git",
     "Instala Git: https://git-scm.com/downloads",
@@ -158,7 +144,7 @@ async function checkDestination(projectName: string): Promise<{
     }
     throw new PreflightError(
       `El directorio "./${projectName}" ya existe y no está vacío.\n` +
-        "Muévalo, renómbralo o elimínalo antes de continuar. No se borrará ningún contenido existente.",
+        "Muévelo, renómbralo o elimínalo antes de continuar. No se borrará ningún contenido existente.",
     );
   }
   return { projectDir, reusedEmptyDir: false };
@@ -195,12 +181,12 @@ export async function run(options: RunOptions = {}): Promise<void> {
     await preflightChecks(verbose);
 
     const frameworkId = await promptFramework();
-    const { selection, notes } = await promptTechPreset();
-    for (const note of notes) {
-      showWarning(note);
-    }
     projectName = await promptProjectName();
     const githubUrl = await promptGitHubUrl();
+    const { selection: extras, notes } = await promptExtras();
+    for (const note of notes) {
+      showInfo(note);
+    }
     const author = await promptAuthor();
     const license = await promptLicense();
 
@@ -218,85 +204,57 @@ export async function run(options: RunOptions = {}): Promise<void> {
           failedStep = "Creating project";
           message(`Scaffolding with ${framework.label}`);
           await createProject(framework, projectName, process.cwd(), verbose);
-          if (selection.tailwind) {
-            message("Configuring Tailwind CSS");
-            await framework.configureTailwind(projectDir);
-          }
-          message("Configuring site config");
-          await configureSite(projectDir, projectName, author.name);
-          message("Configuring branding");
-          await framework.configureBranding(projectDir);
-          if (selection.shadcn) {
+          message("Configuring Tailwind CSS");
+          await framework.configureTailwind(projectDir);
+          message("Configuring starter");
+          await framework.configureStarter(projectDir);
+          if (extras.shadcn) {
             message("Configuring shadcn");
-            await configureShadcn(projectDir, framework);
+            await configureShadcn(projectDir, framework, extras);
           }
-          if (selection.theme) {
+          if (extras.theme) {
             message("Applying Raulmoracode theme");
             await applyRegistryTheme(projectDir, framework, verbose);
           }
-          if (selection["tanstack-query"]) {
-            message("Configuring TanStack Query");
-            await framework.configureTanStackQuery(projectDir);
-          }
-          if (framework.configureStarter) {
-            message("Configuring starter");
-            await framework.configureStarter(projectDir, selection);
-          }
-          if (selection.biome) {
-            message("Configuring Biome");
-            await configureBiome(projectDir);
-          }
-          if (selection.testing) {
-            message("Configuring testing");
-            await configureTesting(projectDir);
-          }
-          if (selection.playwright) {
-            message("Configuring Playwright");
-            await configurePlaywright(projectDir, framework);
-          }
-          if (selection.vscode) {
-            message("Configuring VS Code");
-            await configureVscode(projectDir);
-          }
-          message("Configuring Node version");
-          await configureNode(projectDir);
+          message("Configuring Biome");
+          await configureBiome(projectDir);
+          message("Configuring testing");
+          await configureTesting(projectDir);
+          message("Configuring Playwright");
+          await configurePlaywright(projectDir, framework);
+          message("Configuring Git hooks");
+          await configureGitHooks(projectDir);
+          message("Writing editor and environment config");
           await configureEditorconfig(projectDir);
-          message("Writing .env.example");
           await configureEnvExample(projectDir, frameworkId);
-          if (selection.husky) {
-            message("Configuring Git hooks");
-            await configureGitHooks(projectDir, selection);
-          }
-          await patchPackageJson(
-            projectDir,
-            framework,
+          message("Writing documentation");
+          await configureDocs(projectDir, {
             projectName,
             githubUrl,
-            selection,
-            { author, license },
-          );
-          message("Writing README");
-          await configureReadme(
-            projectDir,
-            framework,
-            projectName,
-            githubUrl,
-            selection,
-          );
+            frameworkLabel: framework.label,
+          });
+          message("Writing CHANGELOG");
+          await configureChangelog(projectDir);
           message("Writing LICENSE");
           await writeProjectLicense(projectDir, new Date().getFullYear(), {
             holder: author.name,
             license,
           });
-          message("Writing CHANGELOG");
-          await configureChangelog(projectDir);
           await augmentGitignore(projectDir);
           message("Configuring OpenCode");
           await configureOpencode(projectDir);
           message("Configuring CI");
-          await configureCi(projectDir, selection);
-          message("Configuring Dependabot");
-          await configureDependabot(projectDir);
+          await configureCi(projectDir);
+          await patchPackageJson(
+            projectDir,
+            framework,
+            projectName,
+            githubUrl,
+            {
+              author,
+              license,
+            },
+          );
           return "Project created";
         },
       },
@@ -304,41 +262,13 @@ export async function run(options: RunOptions = {}): Promise<void> {
         title: "Installing dependencies",
         task: async (message) => {
           failedStep = "Installing dependencies";
-          message("Installing base and additional dependencies");
-          await installDependencies(projectDir, framework, verbose, selection);
-          await normalizePackageJson(projectDir);
-          if (selection.biome) {
-            message("Formatting project with Biome");
-            await formatProject(projectDir, verbose);
-          }
+          message("Installing base and extra dependencies");
+          await installDependencies(projectDir, framework, verbose, extras);
+          await configureHuskyPrepare(projectDir);
           message("Configuring pnpm workspace");
-          await refreshPnpmWorkspaceExcludes(
-            projectDir,
-            framework,
-            verbose,
-            selection,
-          );
-          if (selection.zustand) {
-            message("Zustand configured");
-          }
-          if (selection.forms) {
-            message("React Hook Form + Zod configured");
-          }
-          if (selection["tanstack-query"]) {
-            message("TanStack Query configured");
-          }
-          if (selection.tailwind) {
-            message("Tailwind configured");
-          }
-          if (selection.biome) {
-            message("Biome configured");
-          }
-          if (selection.testing) {
-            message("Testing configured");
-          }
-          if (selection.playwright) {
-            message("Playwright configured");
-          }
+          await configureWorkspace(projectDir, extras, verbose);
+          message("Formatting project with Biome");
+          await formatProject(projectDir, verbose);
           return "Dependencies installed";
         },
       },
@@ -347,12 +277,10 @@ export async function run(options: RunOptions = {}): Promise<void> {
         task: async () => {
           failedStep = "Initializing Git";
           await initRepository(projectDir, verbose);
-          if (selection.husky) {
-            await exec("pnpm", ["exec", "husky"], {
-              cwd: projectDir,
-              verbose,
-            });
-          }
+          await exec("pnpm", ["exec", "husky"], {
+            cwd: projectDir,
+            verbose,
+          });
           return "Git initialized";
         },
       },
@@ -393,7 +321,7 @@ export async function run(options: RunOptions = {}): Promise<void> {
       projectName,
       githubUrl,
       frameworkLabel: framework.label,
-      shadcn: selection.shadcn,
+      extras: selectedExtraLabels(extras),
     });
 
     const openInVscode = await promptOpenInVscode();

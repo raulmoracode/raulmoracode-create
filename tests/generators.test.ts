@@ -1,7 +1,67 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { biomeConfig } from "../src/config/biome.js";
+import { changelogMd } from "../src/config/changelog.js";
+import { ciWorkflowYaml } from "../src/config/ci.js";
+import { commitlintConfig } from "../src/config/commitlint.js";
+import {
+  RAULMORACODE_REGISTRY_NAME,
+  RAULMORACODE_REGISTRY_URL,
+  REGISTRY_PATH_ALIASES,
+  REGISTRY_SCOPE_EXCLUDE,
+  utilsTs,
+} from "../src/config/components.js";
+import { editorconfigContent } from "../src/config/editorconfig.js";
+import { envExample } from "../src/config/env-example.js";
+import { type ExtrasSelection, NO_EXTRAS } from "../src/config/extras.js";
+import { REQUIRED_GITIGNORE_ENTRIES } from "../src/config/gitignore.js";
+import { huskyCommitMsg, huskyPreCommit } from "../src/config/husky.js";
+import { LICENSE_HOLDER, licenseFileContent } from "../src/config/license.js";
+import { opencodeConfigJson } from "../src/config/opencode.js";
+import {
+  playwrightConfig,
+  playwrightSmokeSpec,
+} from "../src/config/playwright.js";
+import { smokeTest, vitestConfig } from "../src/config/testing.js";
+import { mergePnpmWorkspaceYaml } from "../src/config/workspace.js";
+import { getFramework } from "../src/frameworks/index.js";
+import type { PackageJson } from "../src/frameworks/types.js";
+import {
+  configureBiome,
+  formatProject,
+  TOOLING_CONFIG_FILES,
+} from "../src/generators/configure-biome.js";
+import { configureChangelog } from "../src/generators/configure-changelog.js";
+import { configureCi } from "../src/generators/configure-ci.js";
+import { configureDocs } from "../src/generators/configure-docs.js";
+import {
+  augmentGitignore,
+  configureEditorconfig,
+  configureEnvExample,
+  requiredGitignoreEntries,
+} from "../src/generators/configure-env.js";
+import { configureGitHooks } from "../src/generators/configure-git-hooks.js";
+import { configureOpencode } from "../src/generators/configure-opencode.js";
+import { configurePlaywright } from "../src/generators/configure-playwright.js";
+import {
+  configureHuskyPrepare,
+  devDependencies,
+  patchPackageJson,
+  runtimeDependencies,
+  writeProjectLicense,
+} from "../src/generators/configure-project.js";
+import { configureShadcn } from "../src/generators/configure-shadcn.js";
+import { configureTesting } from "../src/generators/configure-testing.js";
+import { applyRegistryTheme } from "../src/generators/configure-theme.js";
+import { configureWorkspace } from "../src/generators/configure-workspace.js";
+import {
+  joinPath,
+  pathExists,
+  readJsonFile,
+  readTextFile,
+  writeTextFile,
+} from "../src/utils/filesystem.js";
 
 const execMock = vi.hoisted(() => vi.fn());
 
@@ -10,1093 +70,924 @@ vi.mock("../src/utils/exec.js", async (importOriginal) => {
   return { ...actual, exec: execMock };
 });
 
-import { SHADCN_VERSION } from "../src/config/components.js";
-import { dependabotYaml } from "../src/config/dependabot.js";
-import { nextErrorPage, nextNotFoundPage } from "../src/config/error-pages.js";
-import { opencodeConfigJson } from "../src/config/opencode.js";
-import { SITE_HEAD_COMMENT } from "../src/config/site.js";
-import { viteTailwindConfig } from "../src/config/tailwind.js";
-import { FULL_TECH_SELECTION } from "../src/config/tech.js";
-import { nextFramework } from "../src/frameworks/next.js";
-import { viteFramework } from "../src/frameworks/vite.js";
-import {
-  configureBiome,
-  TOOLING_CONFIG_FILES,
-} from "../src/generators/configure-biome.js";
-import { configureChangelog } from "../src/generators/configure-changelog.js";
-import { configureCi } from "../src/generators/configure-ci.js";
-import { configureDependabot } from "../src/generators/configure-dependabot.js";
-import { configureEnvExample } from "../src/generators/configure-env-example.js";
-import { configureGitHooks } from "../src/generators/configure-git-hooks.js";
-import {
-  augmentGitignore,
-  configureEditorconfig,
-  configureNode,
-  requiredGitignoreEntries,
-} from "../src/generators/configure-node.js";
-import { configureOpencode } from "../src/generators/configure-opencode.js";
-import { configurePlaywright } from "../src/generators/configure-playwright.js";
-import {
-  PROJECT_AUTHOR,
-  refreshPnpmWorkspaceExcludes,
-  writeProjectLicense,
-} from "../src/generators/configure-project.js";
-import { configureReadme } from "../src/generators/configure-readme.js";
-import { configureShadcn } from "../src/generators/configure-shadcn.js";
-import { configureSite } from "../src/generators/configure-site.js";
-import { configureTesting } from "../src/generators/configure-testing.js";
-import {
-  applyRegistryTheme,
-  themeAddArgs,
-} from "../src/generators/configure-theme.js";
-import { configureVscode } from "../src/generators/configure-vscode.js";
-import { listDirEntries, writeTextFile } from "../src/utils/filesystem.js";
+const vite = getFramework("vite");
+const next = getFramework("next");
 
-const tempDirs: string[] = [];
+const SHADCN_ONLY: ExtrasSelection = {
+  shadcn: true,
+  registry: false,
+  theme: false,
+};
+const FULL_EXTRAS: ExtrasSelection = {
+  shadcn: true,
+  registry: true,
+  theme: true,
+};
 
-async function makeTempDir(): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "raulmoracode-gen-"));
-  tempDirs.push(dir);
-  return dir;
-}
+let projectDir = "";
 
-async function readFromFile(dir: string, ...parts: string[]): Promise<string> {
-  return readFile(join(dir, ...parts), "utf8");
-}
-
-afterEach(async () => {
+beforeEach(async () => {
   execMock.mockReset();
-  while (tempDirs.length > 0) {
-    await rm(tempDirs.pop() as string, { recursive: true, force: true });
-  }
+  projectDir = await mkdtemp(joinPath(tmpdir(), "raulmoracode-generators-"));
 });
 
-describe("configureNode", () => {
-  it("writes .nvmrc with Node 24", async () => {
-    const dir = await makeTempDir();
-    await configureNode(dir);
-    expect(await readFromFile(dir, ".nvmrc")).toBe("24\n");
-  });
+afterEach(async () => {
+  await rm(projectDir, { recursive: true, force: true });
+});
 
-  it("writes .editorconfig", async () => {
-    const dir = await makeTempDir();
-    await configureEditorconfig(dir);
-    const content = await readFromFile(dir, ".editorconfig");
-    expect(content).toContain("root = true");
-    expect(content).toContain("indent_size = 2");
-  });
+async function writeTsconfig(
+  file: string,
+  paths: Record<string, string[]>,
+): Promise<void> {
+  await writeTextFile(
+    joinPath(projectDir, file),
+    `${JSON.stringify({ compilerOptions: { paths } }, null, 2)}\n`,
+  );
+}
 
-  it("augments .gitignore without duplicating entries", async () => {
-    const dir = await makeTempDir();
-    const { writeFile } = await import("node:fs/promises");
-    await writeFile(join(dir, ".gitignore"), "node_modules\ndist\n", "utf8");
-    await augmentGitignore(dir);
-    const first = await readFromFile(dir, ".gitignore");
-    expect(first).toContain("node_modules");
-    expect(first).toContain("dist");
-    expect(first).toContain(".env");
-    expect(first).toContain(".env.*");
+async function readTsconfigPaths(
+  file: string,
+): Promise<Record<string, string[]>> {
+  const config = await readJsonFile<{
+    compilerOptions?: { paths?: Record<string, string[]> };
+  }>(joinPath(projectDir, file));
+  return config.compilerOptions?.paths ?? {};
+}
 
-    await augmentGitignore(dir);
-    const second = await readFromFile(dir, ".gitignore");
-    expect(second).toBe(first);
-  });
+function workspaceExcludes(yaml: string): string[] {
+  const entries: string[] = [];
+  for (const line of yaml.split("\n")) {
+    const match = /^ {2}- '(.+)'$/.exec(line);
+    if (match?.[1]) {
+      entries.push(match[1]);
+    }
+  }
+  return entries;
+}
 
-  it("adds the .opencode negations and does not duplicate them", async () => {
-    const dir = await makeTempDir();
-    await augmentGitignore(dir);
-    const first = await readFromFile(dir, ".gitignore");
-    expect(first).toContain("!.opencode/");
-    expect(first).toContain("!.opencode/opencode.json");
-    // The negations close the file, after every exclusion above them.
-    expect(first.split("\n").slice(-4)).toEqual([
-      "# Keep .opencode/ trackable (dotfolders must travel with the repo)",
-      "!.opencode/",
-      "!.opencode/opencode.json",
-      "",
-    ]);
+describe("configureBiome", () => {
+  it("writes biome.json and removes tooling configs", async () => {
+    for (const file of TOOLING_CONFIG_FILES) {
+      await writeTextFile(joinPath(projectDir, file), "old");
+    }
+    await writeTextFile(joinPath(projectDir, "keep.config.js"), "keep");
 
-    await augmentGitignore(dir);
-    expect(await readFromFile(dir, ".gitignore")).toBe(first);
-  });
+    await configureBiome(projectDir);
 
-  it("adds the settings.json exception under the create-vite .vscode/* exclusion", async () => {
-    const dir = await makeTempDir();
-    const { writeFile } = await import("node:fs/promises");
-    await writeFile(
-      join(dir, ".gitignore"),
-      "node_modules\n\n# Editor directories and files\n.vscode/*\n!.vscode/extensions.json\n.idea\n",
-      "utf8",
+    expect(await readTextFile(joinPath(projectDir, "biome.json"))).toBe(
+      biomeConfig(),
     );
-    await augmentGitignore(dir);
-    const content = await readFromFile(dir, ".gitignore");
-    expect(content).toContain(".vscode/*");
-    expect(content).toContain("!.vscode/extensions.json");
-    expect(content).toContain("!.vscode/settings.json");
-    expect(content).toContain(".env.*");
-
-    await augmentGitignore(dir);
-    expect(await readFromFile(dir, ".gitignore")).toBe(content);
-  });
-
-  it("never adds the exception when .gitignore does not exclude .vscode", async () => {
-    const dir = await makeTempDir();
-    const { writeFile } = await import("node:fs/promises");
-    await writeFile(join(dir, ".gitignore"), "node_modules\n", "utf8");
-    await augmentGitignore(dir);
-    expect(await readFromFile(dir, ".gitignore")).not.toContain(
-      "!.vscode/settings.json",
+    for (const file of TOOLING_CONFIG_FILES) {
+      expect(await pathExists(joinPath(projectDir, file)), file).toBe(false);
+    }
+    expect(await readTextFile(joinPath(projectDir, "keep.config.js"))).toBe(
+      "keep",
     );
   });
 
-  it("requires at least the base ignore entries", () => {
-    const entries = requiredGitignoreEntries();
-    for (const required of [
-      "node_modules",
-      "dist",
-      ".env",
-      ".env.*",
-      "!.env.example",
-      "!.opencode/",
-      "!.opencode/opencode.json",
+  it("formatProject runs Biome check --write in the project cwd", async () => {
+    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+
+    await formatProject(projectDir, true);
+
+    expect(execMock).toHaveBeenCalledTimes(1);
+    expect(execMock).toHaveBeenCalledWith(
+      "pnpm",
+      ["exec", "biome", "check", "--write", "."],
+      { cwd: projectDir, verbose: true },
+    );
+  });
+});
+
+describe("configureChangelog", () => {
+  it("writes the minimal changelog", async () => {
+    await configureChangelog(projectDir);
+
+    const content = await readTextFile(joinPath(projectDir, "CHANGELOG.md"));
+    expect(content).toBe(changelogMd());
+    expect(content.startsWith("# Changelog\n")).toBe(true);
+    expect(content).toContain("## [Unreleased]");
+  });
+});
+
+describe("configureCi", () => {
+  it("writes the CI workflow with check, typecheck, test, build and e2e", async () => {
+    await configureCi(projectDir);
+
+    const workflow = await readTextFile(
+      joinPath(projectDir, ".github", "workflows", "ci.yml"),
+    );
+    expect(workflow).toBe(ciWorkflowYaml());
+    expect(workflow).toContain("name: CI");
+    for (const command of [
+      "pnpm check",
+      "pnpm typecheck",
+      "pnpm test",
+      "pnpm build",
+      "pnpm exec playwright install --with-deps chromium",
+      "pnpm e2e",
     ]) {
-      expect(entries).toContain(required);
+      expect(workflow).toContain(`- run: ${command}`);
+    }
+    expect(workflow).toContain("playwright install --with-deps chromium");
+  });
+});
+
+describe("configureEnvExample", () => {
+  it("writes framework-specific .env.example files", async () => {
+    await configureEnvExample(projectDir, "vite");
+    const viteEnv = await readTextFile(joinPath(projectDir, ".env.example"));
+    expect(viteEnv).toBe(envExample("vite"));
+    expect(viteEnv).toContain("VITE_API_URL=");
+    expect(viteEnv).not.toContain("NEXT_PUBLIC_");
+
+    await configureEnvExample(projectDir, "next");
+    const nextEnv = await readTextFile(joinPath(projectDir, ".env.example"));
+    expect(nextEnv).toBe(envExample("next"));
+    expect(nextEnv).toContain("NEXT_PUBLIC_API_URL=");
+    expect(nextEnv).not.toContain("VITE_API_URL");
+  });
+});
+
+describe("configureEditorconfig", () => {
+  it("writes the shared .editorconfig", async () => {
+    await configureEditorconfig(projectDir);
+
+    const content = await readTextFile(joinPath(projectDir, ".editorconfig"));
+    expect(content).toBe(editorconfigContent());
+    expect(content).toContain("root = true");
+  });
+});
+
+describe("gitignore", () => {
+  it("requiredGitignoreEntries includes .env.example and .opencode negations", () => {
+    const entries = requiredGitignoreEntries();
+    expect(entries).toEqual([...REQUIRED_GITIGNORE_ENTRIES]);
+    expect(entries).toContain("!.env.example");
+    expect(entries).toContain("!.opencode/");
+    expect(entries).toContain("!.opencode/opencode.json");
+    expect(entries.indexOf("!.env.example")).toBeGreaterThan(
+      entries.indexOf(".env.*"),
+    );
+  });
+
+  it("augmentGitignore merges missing entries keeping existing lines", async () => {
+    const gitignorePath = joinPath(projectDir, ".gitignore");
+    await writeTextFile(gitignorePath, "node_modules\ncustom.txt\n\n# local\n");
+
+    await augmentGitignore(projectDir);
+
+    const first = await readTextFile(gitignorePath);
+    expect(first.startsWith("node_modules\ncustom.txt\n\n# local\n")).toBe(
+      true,
+    );
+    const lines = first.split("\n");
+    for (const entry of requiredGitignoreEntries()) {
+      expect(lines).toContain(entry);
+    }
+    expect(lines.filter((line) => line === "node_modules")).toHaveLength(1);
+    expect(lines.filter((line) => line === "custom.txt")).toHaveLength(1);
+  });
+
+  it("augmentGitignore does not rewrite the file when already complete", async () => {
+    const gitignorePath = joinPath(projectDir, ".gitignore");
+    await augmentGitignore(projectDir);
+    const first = await readTextFile(gitignorePath);
+    expect(first).toBe(`${REQUIRED_GITIGNORE_ENTRIES.join("\n")}\n`);
+
+    const oldTime = new Date("2000-01-01T00:00:00.000Z");
+    await utimes(gitignorePath, oldTime, oldTime);
+    const before = await stat(gitignorePath);
+
+    await augmentGitignore(projectDir);
+
+    expect(await readTextFile(gitignorePath)).toBe(first);
+    const after = await stat(gitignorePath);
+    expect(after.mtimeMs).toBe(before.mtimeMs);
+  });
+});
+
+describe("configureGitHooks", () => {
+  it("writes hooks and commitlint config with executable hooks", async () => {
+    const preCommitPath = joinPath(projectDir, ".husky", "pre-commit");
+    const commitMsgPath = joinPath(projectDir, ".husky", "commit-msg");
+
+    await configureGitHooks(projectDir);
+
+    const preCommit = await readTextFile(preCommitPath);
+    expect(preCommit).toBe(huskyPreCommit());
+    expect(preCommit).toBe("pnpm check\npnpm test\n");
+    const commitMsg = await readTextFile(commitMsgPath);
+    expect(commitMsg).toBe(huskyCommitMsg());
+    expect(commitMsg).toBe('pnpm exec commitlint --edit "$1"\n');
+    expect(
+      await readTextFile(joinPath(projectDir, "commitlint.config.ts")),
+    ).toBe(commitlintConfig());
+    if (process.platform !== "win32") {
+      expect((await stat(preCommitPath)).mode & 0o777).toBe(0o755);
+      expect((await stat(commitMsgPath)).mode & 0o777).toBe(0o755);
     }
   });
 });
 
 describe("configureOpencode", () => {
-  it("writes .opencode/opencode.json with the skills catalog", async () => {
-    const dir = await makeTempDir();
-    await configureOpencode(dir);
-    expect(await readFromFile(dir, ".opencode", "opencode.json")).toBe(
-      opencodeConfigJson(),
+  it("writes .opencode/opencode.json equal to opencodeConfigJson()", async () => {
+    await configureOpencode(projectDir);
+
+    const raw = await readTextFile(
+      joinPath(projectDir, ".opencode", "opencode.json"),
+    );
+    expect(raw).toBe(opencodeConfigJson());
+    const config = JSON.parse(raw) as { $schema: string; skills: string[] };
+    expect(config.$schema).toBe("https://opencode.ai/config.json");
+    expect(config.skills).toContain(
+      "https://raulmoracode.github.io/raulmoracode-skills/",
     );
   });
 });
 
-describe("configureEnvExample", () => {
-  it("writes .env.example matching the managed template for both frameworks", async () => {
-    for (const framework of [viteFramework, nextFramework]) {
-      const dir = await makeTempDir();
-      await configureEnvExample(dir, framework.id);
-      const written = await readFromFile(dir, ".env.example");
-      expect(written.endsWith("\n")).toBe(true);
-    }
-  });
+describe("configureTesting", () => {
+  it("writes vitest.config.ts and the smoke test", async () => {
+    await configureTesting(projectDir);
 
-  it("uses the framework env prefix", async () => {
-    const viteDir = await makeTempDir();
-    await configureEnvExample(viteDir, "vite");
-    const vite = await readFromFile(viteDir, ".env.example");
-    expect(vite).toContain("VITE_API_URL=");
-    expect(vite).not.toContain("NEXT_PUBLIC_");
-
-    const nextDir = await makeTempDir();
-    await configureEnvExample(nextDir, "next");
-    const next = await readFromFile(nextDir, ".env.example");
-    expect(next).toContain("NEXT_PUBLIC_API_URL=");
-    expect(next).not.toContain("VITE_");
+    expect(await readTextFile(joinPath(projectDir, "vitest.config.ts"))).toBe(
+      vitestConfig(),
+    );
+    expect(
+      await readTextFile(joinPath(projectDir, "src", "test", "smoke.test.tsx")),
+    ).toBe(smokeTest());
   });
 });
 
-describe("configureBranding (vite)", () => {
-  it("leaves a single head placeholder and removes the template title and icon", async () => {
-    const dir = await makeTempDir();
-    await writeFile(
-      join(dir, "package.json"),
-      JSON.stringify({ name: "my-project" }),
-      "utf8",
-    );
-    await writeFile(
-      join(dir, "index.html"),
-      [
-        "<!doctype html>",
-        "<html>",
-        "  <head>",
-        '    <meta charset="UTF-8" />',
-        '    <link rel="icon" type="image/svg+xml" href="/vite.svg" />',
-        "    <title>vite-react-typescript-starter</title>",
-        "  </head>",
-        "</html>",
-        "",
-      ].join("\n"),
-      "utf8",
-    );
-    await viteFramework.configureBranding(dir);
-    const branded = await readFromFile(dir, "index.html");
-    expect(branded).toContain(SITE_HEAD_COMMENT);
-    expect(branded).not.toContain("<title>");
-    expect(branded).not.toContain("/vite.svg");
-    expect(branded).toContain('<meta charset="UTF-8" />');
-    expect(branded.match(SITE_HEAD_COMMENT)).toHaveLength(1);
-    expect(branded.indexOf(SITE_HEAD_COMMENT)).toBeLessThan(
-      branded.indexOf("</head>"),
-    );
-  });
+describe("configurePlaywright", () => {
+  for (const id of ["vite", "next"] as const) {
+    it(`writes config and smoke spec for ${id}`, async () => {
+      await configurePlaywright(projectDir, getFramework(id));
 
-  it("fails clearly when index.html has no head to patch", async () => {
-    const dir = await makeTempDir();
-    await writeFile(join(dir, "package.json"), '{"name":"my-project"}', "utf8");
-    await writeFile(
-      join(dir, "index.html"),
-      "<html><body></body></html>",
-      "utf8",
-    );
-    await expect(viteFramework.configureBranding(dir)).rejects.toThrow();
-  });
-
-  it("fails clearly when index.html has no title or icon", async () => {
-    const dir = await makeTempDir();
-    await writeFile(join(dir, "index.html"), "<html></html>", "utf8");
-    await expect(viteFramework.configureBranding(dir)).rejects.toThrow();
-  });
-
-  it("writes a siteHead vite.config.ts when the scaffold has none", async () => {
-    const dir = await makeTempDir();
-    await writeFile(
-      join(dir, "index.html"),
-      "<html><head></head></html>",
-      "utf8",
-    );
-    await writeTextFile(
-      join(dir, "vite.config.ts"),
-      [
-        'import { defineConfig } from "vite";',
-        'import react from "@vitejs/plugin-react";',
-        "",
-        "export default defineConfig({ plugins: [react()] });",
-        "",
-      ].join("\n"),
-    );
-
-    await viteFramework.configureBranding(dir);
-
-    const viteConfig = await readFromFile(dir, "vite.config.ts");
-    expect(viteConfig).toContain(
-      'import { site } from "./src/config/site.js";',
-    );
-    expect(viteConfig).toContain("plugins: [react(), siteHead()]");
-    expect(viteConfig).toContain('"@": fileURLToPath(new URL("./src"');
-    expect(viteConfig).not.toContain("tailwind");
-  });
-
-  it("keeps the Tailwind vite.config.ts written before it", async () => {
-    const dir = await makeTempDir();
-    await writeFile(
-      join(dir, "index.html"),
-      "<html><head></head></html>",
-      "utf8",
-    );
-    await viteFramework.configureTailwind(dir);
-
-    await viteFramework.configureBranding(dir);
-
-    const viteConfig = await readFromFile(dir, "vite.config.ts");
-    expect(viteConfig).toBe(viteTailwindConfig());
-  });
-});
-
-describe("configureStarter (vite)", () => {
-  it("removes public and assets files and writes the minimal starter", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(join(dir, "public", "favicon.svg"), "<svg></svg>");
-    await writeTextFile(join(dir, "public", "icons.svg"), "<svg></svg>");
-    await writeTextFile(join(dir, "src", "assets", "hero.png"), "fake-png");
-    await writeTextFile(join(dir, "src", "App.tsx"), "old app");
-    await writeTextFile(join(dir, "src", "App.css"), "old css");
-    await writeTextFile(
-      join(dir, "tsconfig.app.json"),
-      [
-        "{",
-        "  /* Bundler mode */",
-        '  "compilerOptions": {',
-        '    "target": "es2023", // keep me',
-        '    "types": ["vite/client"]',
-        "  }",
-        "}",
-        "",
-      ].join("\n"),
-    );
-    await writeTextFile(
-      join(dir, "tsconfig.json"),
-      JSON.stringify({
-        files: [],
-        references: [{ path: "./tsconfig.app.json" }],
-      }),
-    );
-
-    await viteFramework.configureStarter?.(dir);
-
-    expect(await listDirEntries(join(dir, "public"))).toEqual([]);
-    expect(await listDirEntries(join(dir, "src", "assets"))).toEqual([]);
-    expect(await readFromFile(dir, "src", "App.tsx")).toBe(
-      'import "./App.css";\n\nfunction App() {\n  return <div>hello</div>;\n}\n\nexport default App;\n',
-    );
-    expect(await readFromFile(dir, "src", "App.css")).toBe("");
-    expect(await readFromFile(dir, "AGENTS.md")).toContain(
-      "`@raulmoracode/create`",
-    );
-    const tsconfig = JSON.parse(
-      await readFromFile(dir, "tsconfig.app.json"),
-    ) as {
-      compilerOptions: { baseUrl?: string; paths: Record<string, string[]> };
-    };
-    // TypeScript 7 removed baseUrl (TS5102): paths must resolve without it.
-    expect(tsconfig.compilerOptions.baseUrl).toBeUndefined();
-    expect(tsconfig.compilerOptions.paths).toEqual({ "@/*": ["./src/*"] });
-    expect(tsconfig.compilerOptions.target).toBe("es2023");
-    expect(tsconfig.compilerOptions.types).toEqual(["vite/client"]);
-    const rootTsconfig = JSON.parse(
-      await readFromFile(dir, "tsconfig.json"),
-    ) as {
-      compilerOptions: { baseUrl?: string; paths: Record<string, string[]> };
-    };
-    expect(rootTsconfig.compilerOptions.baseUrl).toBeUndefined();
-    expect(rootTsconfig.compilerOptions.paths).toEqual({
-      "@/*": ["./src/*"],
+      const config = await readTextFile(
+        joinPath(projectDir, "playwright.config.ts"),
+      );
+      expect(config).toBe(playwrightConfig(id));
+      expect(config).toContain(
+        id === "vite" ? "const port = 5173;" : "const port = 3000;",
+      );
+      expect(
+        await readTextFile(joinPath(projectDir, "e2e", "smoke.e2e.ts")),
+      ).toBe(playwrightSmokeSpec());
     });
-  });
-
-  it("does nothing harmful when the directories do not exist", async () => {
-    const dir = await makeTempDir();
-    await viteFramework.configureStarter?.(dir);
-    expect(await readFromFile(dir, "src", "App.tsx")).toContain(
-      "return <div>hello</div>;",
-    );
-  });
-
-  it("preserves the @raulmoracode registry aliases written by configureShadcn", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(
-      join(dir, "tsconfig.app.json"),
-      JSON.stringify({
-        compilerOptions: {
-          target: "es2023",
-          types: ["vite/client"],
-        },
-      }),
-    );
-    await writeTextFile(
-      join(dir, "tsconfig.json"),
-      JSON.stringify({
-        files: [],
-        references: [{ path: "./tsconfig.app.json" }],
-      }),
-    );
-
-    // Real pipeline order in run.ts: configureShadcn first, starter after.
-    await configureShadcn(dir, viteFramework);
-    await viteFramework.configureStarter?.(dir);
-
-    for (const file of ["tsconfig.app.json", "tsconfig.json"]) {
-      const parsed = JSON.parse(await readFromFile(dir, file)) as {
-        compilerOptions: { paths: Record<string, string[]> };
-      };
-      expect(parsed.compilerOptions.paths["@/*"]).toEqual(["./src/*"]);
-      expect(parsed.compilerOptions.paths["@components/*"]).toEqual([
-        "./src/components/*",
-      ]);
-      expect(parsed.compilerOptions.paths["@lib/*"]).toEqual(["./src/lib/*"]);
-    }
-  });
-});
-
-describe("configureBranding (next)", () => {
-  const nextPackageJson = JSON.stringify(
-    {
-      name: "my-project",
-      dependencies: { next: "16.3.6", react: "19.3.0" },
-      devDependencies: { typescript: "7.0.2" },
-    },
-    null,
-    2,
-  );
-  const layout = [
-    'import type { Metadata } from "next";',
-    'import "./globals.css";',
-    "",
-    "export const metadata: Metadata = {",
-    '  title: "Create Next App",',
-    '  description: "Generated by create next app",',
-    "};",
-    "",
-  ].join("\n");
-
-  it("removes the template favicon file", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(join(dir, "package.json"), nextPackageJson);
-    await writeTextFile(join(dir, "src", "app", "layout.tsx"), layout);
-    await writeTextFile(join(dir, "src", "app", "favicon.ico"), "fake-icon");
-    await nextFramework.configureBranding(dir);
-    await expect(
-      readFile(join(dir, "src", "app", "favicon.ico")),
-    ).rejects.toThrow();
-  });
-
-  it("replaces the metadata export with one driven by the site config", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(join(dir, "package.json"), nextPackageJson);
-    await writeTextFile(join(dir, "src", "app", "layout.tsx"), layout);
-    await nextFramework.configureBranding(dir);
-    const branded = await readFromFile(dir, "src", "app", "layout.tsx");
-    expect(branded).toContain('import { site } from "@/config/site";');
-    expect(branded).toContain("title: site.title,");
-    expect(branded).toContain("openGraph: {");
-    expect(branded).toContain("twitter: {");
-    expect(branded).toContain(
-      "images: [{ url: site.socialImage, alt: site.socialImageAlt }]",
-    );
-    // Empty values are spread away so no blank meta tag is ever emitted.
-    expect(branded).toContain(
-      "...(site.description ? { description: site.description } : {}),",
-    );
-    expect(branded).not.toContain('title: "Create Next App"');
-    expect(branded).not.toContain('title: "raulmoracode"');
-    expect(branded).not.toContain("cdn.raulmoracode.com/icons/favicon.ico");
-  });
-
-  it("fails clearly when the layout has no metadata export", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(
-      join(dir, "src", "app", "layout.tsx"),
-      "export default function Layout() {\n  return null;\n}\n",
-    );
-    await expect(nextFramework.configureBranding(dir)).rejects.toThrow();
-  });
-
-  it("fails clearly when the layout has no title", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(
-      join(dir, "src", "app", "layout.tsx"),
-      "export default function RootLayout() { return null; }",
-    );
-    await expect(nextFramework.configureBranding(dir)).rejects.toThrow();
-  });
-});
-
-describe("configureStarter (next)", () => {
-  it("removes public files and writes the minimal home page", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(join(dir, "public", "next.svg"), "<svg></svg>");
-    await writeTextFile(join(dir, "public", "vercel.svg"), "<svg></svg>");
-    await writeTextFile(join(dir, "src", "app", "page.tsx"), "old page");
-    await writeTextFile(join(dir, "src", "app", "page.module.css"), "old css");
-    await writeTextFile(join(dir, "AGENTS.md"), "old agent guide");
-    await writeTextFile(join(dir, "CLAUDE.md"), "@AGENTS.md");
-
-    await nextFramework.configureStarter?.(dir);
-
-    expect(await readFromFile(dir, "AGENTS.md")).toContain(
-      "`@raulmoracode/create`",
-    );
-    expect(await listDirEntries(join(dir, "public"))).toEqual([]);
-    expect(await readFromFile(dir, "src", "app", "page.tsx")).toBe(
-      "export default function Home() {\n  return <div>hello</div>;\n}\n",
-    );
-    await expect(
-      readFile(join(dir, "src", "app", "page.module.css")),
-    ).rejects.toThrow();
-    await expect(readFile(join(dir, "CLAUDE.md"))).rejects.toThrow();
-  });
-
-  it("does nothing harmful when the directories do not exist", async () => {
-    const dir = await makeTempDir();
-    await nextFramework.configureStarter?.(dir);
-    expect(await readFromFile(dir, "src", "app", "page.tsx")).toContain(
-      "return <div>hello</div>;",
-    );
-  });
-
-  it("writes the error and not-found pages", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(join(dir, "src", "app", "layout.tsx"), "layout");
-    await writeTextFile(join(dir, "package.json"), "{}");
-    await nextFramework.configureStarter(dir);
-    const errorPage = await readFromFile(dir, "src", "app", "error.tsx");
-    const notFound = await readFromFile(dir, "src", "app", "not-found.tsx");
-    expect(errorPage).toBe(nextErrorPage());
-    expect(notFound).toBe(nextNotFoundPage());
-  });
-});
-
-describe("refreshPnpmWorkspaceExcludes", () => {
-  it("excludes every locked package reported by pnpm list", async () => {
-    execMock.mockResolvedValue({
-      code: 0,
-      stdout: JSON.stringify([
-        {
-          name: "my-project",
-          dependencies: {
-            react: { version: "19.3.0" },
-          },
-          devDependencies: {
-            vite: {
-              version: "8.3.1",
-              dependencies: {
-                "@vitest/mocker": { version: "1.0.0" },
-              },
-            },
-          },
-        },
-      ]),
-      stderr: "",
-    });
-    const dir = await makeTempDir();
-    await refreshPnpmWorkspaceExcludes(dir, viteFramework, false);
-    const content = await readFromFile(dir, "pnpm-workspace.yaml");
-    expect(content).toContain("minimumReleaseAge: 10080");
-    expect(content).toContain("'react@19.3.0'");
-    expect(content).toContain("'vite@8.3.1'");
-    expect(content).toContain("'@vitest/mocker@1.0.0'");
-    expect(content).toContain("'zustand@5.0.15'");
-    expect(content).toContain("'class-variance-authority@0.7.1'");
-    expect(content).toContain("'husky@9.1.7'");
-    expect(content).toContain("'@commitlint/cli@21.2.3'");
-    expect(content).toContain("'@commitlint/config-conventional@21.2.3'");
-    expect(content).toContain("'@raulmoracode/*'");
-    expect(execMock).toHaveBeenCalledWith(
-      "pnpm",
-      ["list", "--depth", "Infinity", "--json"],
-      expect.objectContaining({ cwd: dir }),
-    );
-  });
-
-  it("falls back to pinned packages when pnpm list fails", async () => {
-    execMock.mockRejectedValue(new Error("pnpm list failed"));
-    const dir = await makeTempDir();
-    await refreshPnpmWorkspaceExcludes(dir, viteFramework, false);
-    const content = await readFromFile(dir, "pnpm-workspace.yaml");
-    expect(content).toContain("minimumReleaseAge: 10080");
-    expect(content).toContain("'vite@8.3.1'");
-    expect(content).toContain("'husky@9.1.7'");
-    expect(content).toContain("'@raulmoracode/*'");
-  });
-
-  it("omits the registry scope exclusion when shadcn is deselected", async () => {
-    execMock.mockRejectedValue(new Error("pnpm list failed"));
-    const dir = await makeTempDir();
-    await refreshPnpmWorkspaceExcludes(dir, viteFramework, false, {
-      tailwind: true,
-      shadcn: false,
-      theme: false,
-      "tanstack-query": false,
-      zustand: false,
-      forms: false,
-      biome: false,
-      testing: false,
-      playwright: false,
-      husky: false,
-      vscode: false,
-    });
-    const content = await readFromFile(dir, "pnpm-workspace.yaml");
-    expect(content).toContain("minimumReleaseAge: 10080");
-    expect(content).not.toContain("@raulmoracode");
-  });
-
-  it("preserves existing workspace settings", async () => {
-    execMock.mockRejectedValue(new Error("pnpm list failed"));
-    const dir = await makeTempDir();
-    await writeFile(
-      join(dir, "pnpm-workspace.yaml"),
-      "minimumReleaseAgeExclude:\n  - react@19.3.0\n",
-      "utf8",
-    );
-    await refreshPnpmWorkspaceExcludes(dir, viteFramework, false);
-    const merged = await readFromFile(dir, "pnpm-workspace.yaml");
-    expect(merged).toContain("minimumReleaseAge: 10080");
-    expect(merged).toContain("minimumReleaseAgeExclude:");
-    expect(merged).toContain("react@19.3.0");
-  });
+  }
 });
 
 describe("configureShadcn", () => {
-  it("writes components.json with the @raulmoracode registry and the cn() helper", async () => {
-    const dir = await makeTempDir();
-    await configureShadcn(dir, viteFramework);
-    const content = await readFromFile(dir, "components.json");
-    expect(content).toContain(
+  it("omits registries and leaves tsconfig aliases untouched without registry", async () => {
+    const existing = { "@/*": ["./src/*"], "@custom/*": ["./custom/*"] };
+    await writeTsconfig("tsconfig.app.json", existing);
+    await writeTsconfig("tsconfig.json", existing);
+
+    await configureShadcn(projectDir, vite, SHADCN_ONLY);
+
+    const config = JSON.parse(
+      await readTextFile(joinPath(projectDir, "components.json")),
+    ) as {
+      rsc: boolean;
+      tailwind: { css: string };
+      aliases: Record<string, string>;
+      registries?: unknown;
+    };
+    expect(config.rsc).toBe(false);
+    expect(config.tailwind.css).toBe("src/index.css");
+    expect("registries" in config).toBe(false);
+    expect(config.aliases).toMatchObject({
+      components: "@/components",
+      ui: "@/components/ui",
+      lib: "@/lib",
+      hooks: "@/hooks",
+      utils: "@/lib/utils",
+    });
+    expect(
+      await readTextFile(joinPath(projectDir, "src", "lib", "utils.ts")),
+    ).toBe(utilsTs());
+    expect(await readTsconfigPaths("tsconfig.app.json")).toEqual(existing);
+    expect(await readTsconfigPaths("tsconfig.json")).toEqual(existing);
+  });
+
+  it("writes registries and adds aliases to both vite tsconfigs preserving @/*", async () => {
+    const existing = { "@/*": ["./src/*"], "@custom/*": ["./custom/*"] };
+    await writeTsconfig("tsconfig.app.json", existing);
+    await writeTsconfig("tsconfig.json", existing);
+
+    await configureShadcn(projectDir, vite, {
+      ...SHADCN_ONLY,
+      registry: true,
+    });
+
+    const config = JSON.parse(
+      await readTextFile(joinPath(projectDir, "components.json")),
+    ) as {
+      rsc: boolean;
+      registries?: Record<string, string>;
+    };
+    expect(config.rsc).toBe(false);
+    expect(config.registries).toEqual({
+      [RAULMORACODE_REGISTRY_NAME]: RAULMORACODE_REGISTRY_URL,
+    });
+    expect(config.registries?.["@raulmoracode"]).toBe(
       "https://registry.raulmoracode.com/r/{name}.json",
     );
-    expect(content).toContain("ui.shadcn.com/schema.json");
-    expect(await readFromFile(dir, "src", "lib", "utils.ts")).toContain(
-      "export function cn(",
-    );
+    const expectedPaths = { ...REGISTRY_PATH_ALIASES, ...existing };
+    expect(await readTsconfigPaths("tsconfig.app.json")).toEqual(expectedPaths);
+    expect(await readTsconfigPaths("tsconfig.json")).toEqual(expectedPaths);
   });
 
-  it("adds the registry path aliases to every tsconfig present", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(
-      join(dir, "tsconfig.app.json"),
-      [
-        "{",
-        "  /* Bundler mode */",
-        '  "compilerOptions": {',
-        '    "target": "es2023" // keep me',
-        "  }",
-        "}",
-        "",
-      ].join("\n"),
-    );
-    await writeTextFile(
-      join(dir, "tsconfig.json"),
-      JSON.stringify({
-        files: [],
-        references: [{ path: "./tsconfig.app.json" }],
-      }),
-    );
+  it("adds aliases to the next root tsconfig.json and keeps rsc options", async () => {
+    const existing = { "@/*": ["./src/*"] };
+    await writeTsconfig("tsconfig.json", existing);
 
-    await configureShadcn(dir, viteFramework);
+    await configureShadcn(projectDir, next, {
+      ...SHADCN_ONLY,
+      registry: true,
+    });
 
-    for (const file of ["tsconfig.app.json", "tsconfig.json"]) {
-      const parsed = JSON.parse(await readFromFile(dir, file)) as {
-        compilerOptions: { paths: Record<string, string[]> };
-      };
-      expect(parsed.compilerOptions.paths["@components/*"]).toEqual([
-        "./src/components/*",
-      ]);
-      expect(parsed.compilerOptions.paths["@lib/*"]).toEqual(["./src/lib/*"]);
-      expect(parsed.compilerOptions.paths["@hooks/*"]).toEqual([
-        "./src/hooks/*",
-      ]);
-    }
-    const appConfig = JSON.parse(
-      await readFromFile(dir, "tsconfig.app.json"),
-    ) as { compilerOptions: { target: string } };
-    expect(appConfig.compilerOptions.target).toBe("es2023");
-  });
-
-  it("preserves existing tsconfig paths when adding registry aliases", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(
-      join(dir, "tsconfig.json"),
-      JSON.stringify({
-        compilerOptions: {
-          paths: { "@/*": ["./src/*"], "@lib/*": ["./custom/lib/*"] },
-        },
-      }),
-    );
-
-    await configureShadcn(dir, viteFramework);
-
-    const parsed = JSON.parse(await readFromFile(dir, "tsconfig.json")) as {
-      compilerOptions: {
-        paths: Record<string, string[]>;
-      };
+    const config = JSON.parse(
+      await readTextFile(joinPath(projectDir, "components.json")),
+    ) as {
+      rsc: boolean;
+      tailwind: { css: string };
+      registries?: Record<string, string>;
     };
-    expect(parsed.compilerOptions.paths["@/*"]).toEqual(["./src/*"]);
-    expect(parsed.compilerOptions.paths["@lib/*"]).toEqual(["./custom/lib/*"]);
-    expect(parsed.compilerOptions.paths["@components/*"]).toEqual([
-      "./src/components/*",
-    ]);
-  });
-
-  it("skips missing tsconfigs without failing", async () => {
-    const dir = await makeTempDir();
-    await configureShadcn(dir, viteFramework);
-    const content = await readFromFile(dir, "components.json");
-    expect(content).toContain("@raulmoracode");
-  });
-});
-
-describe("configureReadme", () => {
-  it("overwrites the scaffold README with the project name and final scripts", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(
-      join(dir, "package.json"),
-      JSON.stringify({
-        name: "my-project",
-        scripts: {
-          dev: "vite",
-          build: "tsc -b && vite build",
-          typecheck: "tsc -b",
-          check: "biome check .",
-          test: "vitest",
-          prepare: "husky",
-        },
-      }),
+    expect(config.rsc).toBe(true);
+    expect(config.tailwind.css).toBe("src/app/globals.css");
+    expect(config.registries?.["@raulmoracode"]).toBe(
+      RAULMORACODE_REGISTRY_URL,
     );
-    await writeTextFile(join(dir, "README.md"), "# Vite template\n");
-
-    await configureReadme(
-      dir,
-      viteFramework,
-      "my-project",
-      "https://github.com/raulmoracode/my-project",
+    expect(await readTsconfigPaths("tsconfig.json")).toEqual({
+      ...REGISTRY_PATH_ALIASES,
+      ...existing,
+    });
+    expect(await pathExists(joinPath(projectDir, "tsconfig.app.json"))).toBe(
+      false,
     );
-
-    const content = await readFromFile(dir, "README.md");
-    expect(content).toContain("# my-project");
-    expect(content).toContain("**React + Vite** project generated with");
-    expect(content).toContain("| `pnpm dev` | Start the development server |");
-    expect(content).toContain("**React 19.3.0 + Vite 8.3.1");
-    expect(content).not.toContain("Vite template");
-    expect(content).not.toContain("pnpm prepare");
-    expect(content.endsWith("\n")).toBe(true);
-  });
-
-  it("adapts sections to the selected techs", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(
-      join(dir, "package.json"),
-      JSON.stringify({
-        name: "my-app",
-        scripts: { dev: "next dev", build: "next build" },
-      }),
-    );
-
-    await configureReadme(
-      dir,
-      nextFramework,
-      "my-app",
-      "https://github.com/raulmoracode/my-app",
-      {
-        tailwind: false,
-        shadcn: false,
-        "tanstack-query": false,
-        zustand: false,
-        forms: false,
-        biome: false,
-        testing: false,
-        playwright: false,
-        husky: false,
-        vscode: false,
-      },
-    );
-
-    const content = await readFromFile(dir, "README.md");
-    expect(content).toContain("# my-app");
-    expect(content).toContain("**Next.js** project generated with");
-    expect(content).not.toContain("shadcn components");
-    expect(content).not.toContain("components.json");
-    expect(content).not.toContain("Git workflow");
   });
 });
 
-describe("configureTheme", () => {
-  it("invokes the shadcn CLI with an args array in the project dir", async () => {
+describe("applyRegistryTheme", () => {
+  it("runs the theme add, cleans vite leftovers and restores aliases", async () => {
     execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    const dir = await makeTempDir();
-    await applyRegistryTheme(dir, viteFramework, false);
+    const existing = { "@/*": ["./src/*"] };
+    await writeTsconfig("tsconfig.app.json", existing);
+    await writeTsconfig("tsconfig.json", existing);
+    await writeTextFile(joinPath(projectDir, "src", "package.json"), "{}");
+    await writeTextFile(joinPath(projectDir, "src", "tsconfig.json"), "{}");
+    await writeTextFile(
+      joinPath(projectDir, "src", "postcss.config.mjs"),
+      "export default {};",
+    );
+    await writeTextFile(
+      joinPath(projectDir, "src", "app", "globals.css"),
+      '@import "tailwindcss";',
+    );
+
+    await applyRegistryTheme(projectDir, vite, true);
+
+    expect(execMock).toHaveBeenCalledTimes(1);
     expect(execMock).toHaveBeenCalledWith(
       "pnpm",
       [
         "dlx",
-        `shadcn@${SHADCN_VERSION}`,
+        "shadcn@4.21.0",
         "add",
         "@raulmoracode/theme",
         "--yes",
         "--overwrite",
       ],
-      expect.objectContaining({ cwd: dir }),
+      { cwd: projectDir, verbose: true },
     );
-    expect(themeAddArgs()).toEqual([
-      "dlx",
-      `shadcn@${SHADCN_VERSION}`,
-      "add",
-      "@raulmoracode/theme",
-      "--yes",
-      "--overwrite",
-    ]);
-  });
-
-  it("removes the theme junk and restores aliases on Vite", async () => {
-    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    const dir = await makeTempDir();
     for (const file of [
       "package.json",
       "tsconfig.json",
       "postcss.config.mjs",
     ]) {
-      await writeTextFile(join(dir, "src", file), "{}");
+      expect(await pathExists(joinPath(projectDir, "src", file)), file).toBe(
+        false,
+      );
     }
-    await writeTextFile(join(dir, "src", "app", "globals.css"), ":root{}");
-    await writeTextFile(
-      join(dir, "tsconfig.json"),
-      JSON.stringify({ compilerOptions: {} }),
+    expect(
+      await pathExists(joinPath(projectDir, "src", "app", "globals.css")),
+    ).toBe(false);
+    expect(await pathExists(joinPath(projectDir, "src", "app"))).toBe(false);
+    const expectedAliases = { ...REGISTRY_PATH_ALIASES, ...existing };
+    expect(await readTsconfigPaths("tsconfig.app.json")).toEqual(
+      expectedAliases,
     );
+    expect(await readTsconfigPaths("tsconfig.json")).toEqual(expectedAliases);
+  });
 
-    await applyRegistryTheme(dir, viteFramework, false);
+  it("keeps next globals.css and still restores registry aliases", async () => {
+    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+    const existing = { "@custom/*": ["./custom/*"] };
+    await writeTsconfig("tsconfig.json", existing);
+    await writeTextFile(joinPath(projectDir, "src", "package.json"), "{}");
+    await writeTextFile(joinPath(projectDir, "src", "tsconfig.json"), "{}");
+    await writeTextFile(
+      joinPath(projectDir, "src", "postcss.config.mjs"),
+      "export default {};",
+    );
+    const globalsPath = joinPath(projectDir, "src", "app", "globals.css");
+    await writeTextFile(globalsPath, "keep");
 
+    await applyRegistryTheme(projectDir, next, false);
+
+    expect(execMock).toHaveBeenCalledWith(
+      "pnpm",
+      [
+        "dlx",
+        "shadcn@4.21.0",
+        "add",
+        "@raulmoracode/theme",
+        "--yes",
+        "--overwrite",
+      ],
+      { cwd: projectDir, verbose: false },
+    );
     for (const file of [
       "package.json",
       "tsconfig.json",
       "postcss.config.mjs",
     ]) {
-      await expect(readFile(join(dir, "src", file))).rejects.toThrow();
+      expect(await pathExists(joinPath(projectDir, "src", file)), file).toBe(
+        false,
+      );
     }
-    await expect(
-      readFile(join(dir, "src", "app", "globals.css")),
-    ).rejects.toThrow();
-    const parsed = JSON.parse(await readFromFile(dir, "tsconfig.json")) as {
-      compilerOptions: { paths: Record<string, string[]> };
-    };
-    expect(parsed.compilerOptions.paths["@components/*"]).toEqual([
-      "./src/components/*",
-    ]);
-  });
-
-  it("keeps the themed globals.css on Next.js", async () => {
-    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
-    const dir = await makeTempDir();
-    await writeTextFile(join(dir, "src", "tsconfig.json"), "{}");
-    await writeTextFile(
-      join(dir, "src", "app", "globals.css"),
-      ":root{--background: oklch(1 0 0)}",
-    );
-
-    await applyRegistryTheme(dir, nextFramework, false);
-
-    await expect(readFile(join(dir, "src", "tsconfig.json"))).rejects.toThrow();
-    expect(await readFromFile(dir, "src", "app", "globals.css")).toContain(
-      "oklch",
-    );
-  });
-});
-
-describe("configureBiome", () => {
-  it("writes biome.json and removes conflicting linter configs", async () => {
-    const dir = await makeTempDir();
-    const { writeFile } = await import("node:fs/promises");
-    for (const file of TOOLING_CONFIG_FILES) {
-      await writeFile(join(dir, file), "{}", "utf8");
-    }
-    await configureBiome(dir);
-    const biome = await readFromFile(dir, "biome.json");
-    expect(biome).toContain("biomejs");
-    for (const file of TOOLING_CONFIG_FILES) {
-      await expect(readFile(join(dir, file))).rejects.toThrow();
-    }
-  });
-});
-
-describe("configureVscode", () => {
-  it("writes settings.json and extensions.json", async () => {
-    const dir = await makeTempDir();
-    await configureVscode(dir);
-    const settings = await readFromFile(dir, ".vscode", "settings.json");
-    expect(settings).toContain("biomejs.biome");
-    const extensions = await readFromFile(dir, ".vscode", "extensions.json");
-    expect(extensions).toContain("biomejs.biome");
-  });
-});
-
-describe("configureTesting", () => {
-  it("writes the vitest configuration and a smoke test", async () => {
-    const dir = await makeTempDir();
-    await configureTesting(dir);
-    const vitestConfig = await readFromFile(dir, "vitest.config.ts");
-    expect(vitestConfig).toContain('environment: "jsdom"');
-    const smoke = await readFromFile(dir, "src", "test", "smoke.test.tsx");
-    expect(smoke).toContain("@testing-library/react");
-  });
-});
-
-describe("configurePlaywright", () => {
-  it("writes playwright.config.ts and an e2e smoke spec for both frameworks", async () => {
-    for (const framework of [viteFramework, nextFramework]) {
-      const dir = await makeTempDir();
-      await configurePlaywright(dir, framework);
-      const config = await readFromFile(dir, "playwright.config.ts");
-      expect(config).toContain('testDir: "./e2e"');
-      expect(config).toContain('command: "pnpm dev"');
-      const spec = await readFromFile(dir, "e2e", "smoke.e2e.ts");
-      expect(spec).toContain('from "@playwright/test"');
-    }
-  });
-});
-
-describe("configureGitHooks", () => {
-  it("writes .husky hooks and commitlint.config.ts", async () => {
-    const dir = await makeTempDir();
-    await configureGitHooks(dir);
-    expect(await readFromFile(dir, ".husky", "pre-commit")).toBe(
-      "pnpm check\npnpm test\n",
-    );
-    expect(await readFromFile(dir, ".husky", "commit-msg")).toBe(
-      'pnpm exec commitlint --edit "$1"\n',
-    );
-    const commitlint = await readFromFile(dir, "commitlint.config.ts");
-    expect(commitlint).toContain("@commitlint/config-conventional");
-    expect(commitlint).toContain("extends");
-  });
-
-  it("adapts pre-commit to the selected techs", async () => {
-    const dir = await makeTempDir();
-    await configureGitHooks(dir, {
-      tailwind: true,
-      shadcn: true,
-      theme: true,
-      "tanstack-query": true,
-      zustand: true,
-      forms: true,
-      biome: false,
-      testing: true,
-      playwright: true,
-      husky: true,
-      vscode: true,
+    expect(await readTextFile(globalsPath)).toBe("keep");
+    expect(await readTsconfigPaths("tsconfig.json")).toEqual({
+      ...REGISTRY_PATH_ALIASES,
+      ...existing,
     });
-    expect(await readFromFile(dir, ".husky", "pre-commit")).toBe("pnpm test\n");
-    expect(await readFromFile(dir, ".husky", "commit-msg")).toBe(
-      'pnpm exec commitlint --edit "$1"\n',
+  });
+});
+
+describe("configureWorkspace", () => {
+  const locked = [
+    "nested@1.0.0",
+    "react-dom@19.2.0",
+    "react@19.2.0",
+    "typescript@7.0.2",
+    "vitest@5.0.2",
+  ];
+  const listJson = JSON.stringify([
+    {
+      name: "demo",
+      dependencies: {
+        react: { version: "19.2.0" },
+        "react-dom": { version: "19.2.0" },
+      },
+      devDependencies: {
+        vitest: { version: "5.0.2" },
+        typescript: {
+          version: "7.0.2",
+          dependencies: {
+            nested: { version: "1.0.0" },
+          },
+        },
+      },
+    },
+  ]);
+
+  it("writes minimumReleaseAge and sorted lockfile excludes", async () => {
+    execMock.mockResolvedValue({ code: 0, stdout: listJson, stderr: "" });
+
+    await configureWorkspace(projectDir, NO_EXTRAS, true);
+
+    expect(execMock).toHaveBeenCalledWith(
+      "pnpm",
+      ["list", "--depth", "Infinity", "--json"],
+      { cwd: projectDir, verbose: true },
     );
+    const yaml = await readTextFile(
+      joinPath(projectDir, "pnpm-workspace.yaml"),
+    );
+    expect(yaml).toContain("minimumReleaseAge: 10080\n");
+    expect(yaml).toBe(mergePnpmWorkspaceYaml(null, locked));
+    expect(workspaceExcludes(yaml)).toEqual(locked);
+    expect(workspaceExcludes(yaml)).toEqual(
+      [...workspaceExcludes(yaml)].sort(),
+    );
+    expect(yaml).not.toContain("@raulmoracode/*");
   });
 
-  it("marks hooks as executable where supported", async () => {
-    const dir = await makeTempDir();
-    await configureGitHooks(dir);
-    if (process.platform === "win32") {
-      return;
+  it("adds the registry scope exclusion when registry is enabled", async () => {
+    execMock.mockResolvedValue({ code: 0, stdout: listJson, stderr: "" });
+
+    await configureWorkspace(
+      projectDir,
+      { ...NO_EXTRAS, shadcn: true, registry: true },
+      false,
+    );
+
+    const yaml = await readTextFile(
+      joinPath(projectDir, "pnpm-workspace.yaml"),
+    );
+    const expected = [...locked, REGISTRY_SCOPE_EXCLUDE].sort();
+    expect(yaml).toBe(mergePnpmWorkspaceYaml(null, expected));
+    expect(workspaceExcludes(yaml)).toEqual(expected);
+    expect(workspaceExcludes(yaml)).toContain("@raulmoracode/*");
+  });
+
+  it("still writes minimumReleaseAge when pnpm list fails", async () => {
+    execMock.mockRejectedValue(new Error("pnpm list failed"));
+
+    await configureWorkspace(projectDir, NO_EXTRAS, false);
+
+    const yaml = await readTextFile(
+      joinPath(projectDir, "pnpm-workspace.yaml"),
+    );
+    expect(yaml).toBe("minimumReleaseAge: 10080\n");
+    expect(yaml).not.toContain("minimumReleaseAgeExclude");
+  });
+
+  it("still writes minimumReleaseAge and the registry scope when pnpm list fails with registry on", async () => {
+    execMock.mockRejectedValue(new Error("pnpm list failed"));
+
+    await configureWorkspace(
+      projectDir,
+      { ...NO_EXTRAS, shadcn: true, registry: true },
+      false,
+    );
+
+    const yaml = await readTextFile(
+      joinPath(projectDir, "pnpm-workspace.yaml"),
+    );
+    expect(yaml).toBe(mergePnpmWorkspaceYaml(null, [REGISTRY_SCOPE_EXCLUDE]));
+    expect(yaml).toContain("minimumReleaseAge: 10080\n");
+    expect(workspaceExcludes(yaml)).toEqual(["@raulmoracode/*"]);
+  });
+});
+
+describe("patchPackageJson", () => {
+  const githubUrl = "https://github.com/ada/demo-app";
+  const authorOptions = {
+    author: { name: "Ada Lovelace", url: "https://example.com/ada" },
+    license: "MIT" as const,
+  };
+
+  it("patches metadata, scripts, dependencies and preserves unknown fields (vite)", async () => {
+    const fixture = {
+      name: "scaffold-name",
+      version: "0.0.0",
+      private: false,
+      type: "commonjs",
+      scripts: { dev: "old", build: "old-build" },
+      dependencies: {
+        react: "^19.2.0",
+        "react-dom": "^19.2.0",
+        clsx: "^2.1.1",
+        eslint: "^9.39.0",
+        "@eslint/js": "^9.39.0",
+        oxlint: "^1.30.0",
+        globals: "^16.4.0",
+      },
+      devDependencies: {
+        "@vitejs/plugin-react": "^5.1.0",
+        vite: "^8.0.0",
+        typescript: "~5.9.0",
+        eslint: "^9.39.0",
+        "eslint-plugin-react-hooks": "^7.0.0",
+        "@typescript-eslint/parser": "^8.46.0",
+        oxlint: "^1.30.0",
+        globals: "^16.4.0",
+      },
+      engines: { node: ">=20" },
+      packageManager: "pnpm@9.15.0",
+      customField: { nested: [1, 2, 3] },
+      unknownString: "keep-me",
+    };
+    await writeTextFile(
+      joinPath(projectDir, "package.json"),
+      `${JSON.stringify(fixture, null, 2)}\n`,
+    );
+
+    await patchPackageJson(
+      projectDir,
+      vite,
+      "demo-app",
+      githubUrl,
+      authorOptions,
+    );
+
+    const pkg = await readJsonFile<PackageJson>(
+      joinPath(projectDir, "package.json"),
+    );
+    expect(pkg.name).toBe("demo-app");
+    expect(pkg.version).toBe("0.1.0");
+    expect(pkg.private).toBe(true);
+    expect(pkg.type).toBe("module");
+    expect(pkg.scripts).toEqual(vite.scripts());
+    expect(pkg.scripts?.typecheck).toBe("tsc -b");
+    expect(pkg.author).toEqual(authorOptions.author);
+    expect(pkg.homepage).toBe(githubUrl);
+    expect(pkg.repository).toEqual({ type: "git", url: githubUrl });
+    expect(pkg.license).toBe("MIT");
+    for (const dep of ["eslint", "@eslint/js", "oxlint", "globals"]) {
+      expect(pkg.dependencies).not.toHaveProperty(dep);
+      expect(pkg.devDependencies).not.toHaveProperty(dep);
     }
-    for (const hook of ["pre-commit", "commit-msg"]) {
-      const mode = (await stat(join(dir, ".husky", hook))).mode;
-      expect(mode & 0o111).toBeGreaterThan(0);
+    expect(pkg.devDependencies).not.toHaveProperty("eslint-plugin-react-hooks");
+    expect(pkg.devDependencies).not.toHaveProperty("@typescript-eslint/parser");
+    expect(pkg.dependencies).toMatchObject({
+      react: "^19.2.0",
+      "react-dom": "^19.2.0",
+      clsx: "^2.1.1",
+    });
+    expect(pkg.devDependencies).toMatchObject({
+      "@vitejs/plugin-react": "^5.1.0",
+      vite: "^8.0.0",
+      typescript: "~5.9.0",
+    });
+    expect("engines" in pkg).toBe(false);
+    expect("packageManager" in pkg).toBe(false);
+    expect(pkg.customField).toEqual({ nested: [1, 2, 3] });
+    expect(pkg.unknownString).toBe("keep-me");
+    const raw = await readTextFile(joinPath(projectDir, "package.json"));
+    expect(raw.endsWith("\n")).toBe(true);
+    expect(JSON.parse(raw)).toEqual(pkg);
+  });
+
+  it("patches next scripts and removes eslint/oxlint from both sections", async () => {
+    const fixture = {
+      name: "scaffold-next",
+      dependencies: {
+        next: "^16.0.0",
+        react: "^19.2.0",
+        "react-dom": "^19.2.0",
+        eslint: "^9.0.0",
+      },
+      devDependencies: {
+        typescript: "^5.9.0",
+        "@types/react": "^19.0.0",
+        "@types/node": "^24.0.0",
+        eslint: "^9.0.0",
+        "eslint-config-next": "^16.0.0",
+        oxlint: "^1.30.0",
+      },
+    };
+    await writeTextFile(
+      joinPath(projectDir, "package.json"),
+      `${JSON.stringify(fixture, null, 2)}\n`,
+    );
+
+    await patchPackageJson(
+      projectDir,
+      next,
+      "next-app",
+      "https://github.com/ada/next-app",
+      authorOptions,
+    );
+
+    const pkg = await readJsonFile<PackageJson>(
+      joinPath(projectDir, "package.json"),
+    );
+    expect(pkg.scripts).toEqual(next.scripts());
+    expect(pkg.scripts?.typecheck).toBe("next typegen && tsc --noEmit");
+    for (const dep of ["eslint", "eslint-config-next", "oxlint"]) {
+      expect(pkg.dependencies).not.toHaveProperty(dep);
+      expect(pkg.devDependencies).not.toHaveProperty(dep);
+    }
+    expect(pkg.dependencies).toMatchObject({
+      next: "^16.0.0",
+      react: "^19.2.0",
+      "react-dom": "^19.2.0",
+    });
+    expect(pkg.devDependencies).toMatchObject({
+      typescript: "^5.9.0",
+      "@types/react": "^19.0.0",
+      "@types/node": "^24.0.0",
+    });
+  });
+
+  it("deletes license when the choice is none", async () => {
+    await writeTextFile(
+      joinPath(projectDir, "package.json"),
+      `${JSON.stringify(
+        { name: "demo", license: "MIT", dependencies: { react: "^19.0.0" } },
+        null,
+        2,
+      )}\n`,
+    );
+
+    await patchPackageJson(projectDir, vite, "demo", githubUrl, {
+      author: authorOptions.author,
+      license: "none",
+    });
+
+    const pkg = await readJsonFile<PackageJson>(
+      joinPath(projectDir, "package.json"),
+    );
+    expect("license" in pkg).toBe(false);
+  });
+
+  it.each(["Apache-2.0", "UNLICENSED"] as const)(
+    "writes license %s",
+    async (license) => {
+      await writeTextFile(
+        joinPath(projectDir, "package.json"),
+        `${JSON.stringify({ name: "demo" }, null, 2)}\n`,
+      );
+
+      await patchPackageJson(projectDir, vite, "demo", githubUrl, {
+        author: authorOptions.author,
+        license,
+      });
+
+      const pkg = await readJsonFile<PackageJson>(
+        joinPath(projectDir, "package.json"),
+      );
+      expect(pkg.license).toBe(license);
+    },
+  );
+
+  it("configureHuskyPrepare adds prepare: husky after patchPackageJson and stays stable", async () => {
+    await writeTextFile(
+      joinPath(projectDir, "package.json"),
+      `${JSON.stringify(
+        {
+          name: "scaffold",
+          dependencies: { react: "^19.2.0" },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    await patchPackageJson(
+      projectDir,
+      vite,
+      "demo-app",
+      githubUrl,
+      authorOptions,
+    );
+
+    await configureHuskyPrepare(projectDir);
+
+    const first = await readTextFile(joinPath(projectDir, "package.json"));
+    const pkg = JSON.parse(first) as PackageJson;
+    expect(pkg.scripts).toEqual({ ...vite.scripts(), prepare: "husky" });
+    expect(pkg.scripts?.check).toBe("biome check .");
+
+    await configureHuskyPrepare(projectDir);
+
+    const second = await readTextFile(joinPath(projectDir, "package.json"));
+    expect(second).toBe(first);
+    expect(JSON.parse(second)).toEqual(pkg);
+  });
+});
+
+describe("dependency lists", () => {
+  const baseDev = [
+    "@biomejs/biome",
+    "vitest",
+    "@testing-library/react",
+    "@testing-library/dom",
+    "jsdom",
+    "@playwright/test",
+    "husky",
+    "@commitlint/cli",
+    "@commitlint/config-conventional",
+  ];
+
+  it("runtimeDependencies adds clsx and tailwind-merge only for shadcn", () => {
+    expect(runtimeDependencies(NO_EXTRAS)).toEqual([]);
+    expect(runtimeDependencies(SHADCN_ONLY)).toEqual([
+      "clsx",
+      "tailwind-merge",
+    ]);
+    expect(runtimeDependencies({ ...NO_EXTRAS, registry: true })).toEqual([]);
+    expect(runtimeDependencies({ ...NO_EXTRAS, theme: true })).toEqual([]);
+  });
+
+  it("devDependencies includes base tools and framework tailwind deps", () => {
+    expect(devDependencies(vite, NO_EXTRAS)).toEqual([
+      ...baseDev,
+      "tailwindcss",
+      "@tailwindcss/vite",
+    ]);
+    expect(devDependencies(next, NO_EXTRAS)).toEqual([
+      ...baseDev,
+      "tailwindcss",
+      "@tailwindcss/postcss",
+      "postcss",
+    ]);
+  });
+
+  it("adds tw-animate-css only with the theme extra", () => {
+    expect(
+      devDependencies(vite, { ...SHADCN_ONLY, registry: true }),
+    ).not.toContain("tw-animate-css");
+    expect(devDependencies(vite, FULL_EXTRAS)).toEqual([
+      ...baseDev,
+      "tailwindcss",
+      "@tailwindcss/vite",
+      "tw-animate-css",
+    ]);
+    expect(devDependencies(next, FULL_EXTRAS)).toEqual([
+      ...baseDev,
+      "tailwindcss",
+      "@tailwindcss/postcss",
+      "postcss",
+      "tw-animate-css",
+    ]);
+  });
+
+  it("returns bare package names without versions, ranges or duplicates", () => {
+    const runtime = runtimeDependencies(SHADCN_ONLY);
+    const devLists = [
+      devDependencies(vite, FULL_EXTRAS),
+      devDependencies(next, FULL_EXTRAS),
+    ];
+    for (const name of [...runtime, ...devLists.flat()]) {
+      expect(name).not.toMatch(/@\d+\.\d+/);
+      expect(name).not.toMatch(/[\s^~<>]/);
+    }
+    for (const list of devLists) {
+      expect(new Set(list).size).toBe(list.length);
     }
   });
 });
 
 describe("writeProjectLicense", () => {
-  it("writes the MIT license with the project author and the given year", async () => {
-    const dir = await makeTempDir();
-    await writeProjectLicense(dir, 2026);
-    const text = await readFromFile(dir, "LICENSE");
-    expect(text.startsWith("MIT License\n")).toBe(true);
-    expect(text).toContain(`Copyright (c) 2026 ${PROJECT_AUTHOR.name}`);
-    expect(text.endsWith("\n")).toBe(true);
+  it("uses MIT and the default holder when no options are given", async () => {
+    await writeProjectLicense(projectDir, 2030);
+
+    const content = await readTextFile(joinPath(projectDir, "LICENSE"));
+    expect(content).toBe(
+      licenseFileContent("MIT", { holder: LICENSE_HOLDER, year: 2030 }),
+    );
+    expect(content).toContain("MIT License");
+    expect(content).toContain(`Copyright (c) 2030 ${LICENSE_HOLDER}`);
   });
 
-  it("writes the chosen holder and license", async () => {
-    const dir = await makeTempDir();
-    await writeProjectLicense(dir, 2027, {
-      holder: "Jane Doe",
+  it("writes MIT, Apache-2.0 and UNLICENSED with holder and year", async () => {
+    await writeProjectLicense(projectDir, 2031, {
+      holder: "Ada Lovelace",
+      license: "MIT",
+    });
+    expect(await readTextFile(joinPath(projectDir, "LICENSE"))).toBe(
+      licenseFileContent("MIT", { holder: "Ada Lovelace", year: 2031 }),
+    );
+
+    await writeProjectLicense(projectDir, 2032, {
+      holder: "Grace Hopper",
       license: "Apache-2.0",
     });
-    const text = await readFromFile(dir, "LICENSE");
-    expect(text.startsWith("Copyright (c) 2027 Jane Doe\n")).toBe(true);
-    expect(text).toContain("Apache License");
-    expect(text).toContain("http://www.apache.org/licenses/LICENSE-2.0");
-    expect(text.endsWith("\n")).toBe(true);
-  });
+    const apache = await readTextFile(joinPath(projectDir, "LICENSE"));
+    expect(apache).toBe(
+      licenseFileContent("Apache-2.0", { holder: "Grace Hopper", year: 2032 }),
+    );
+    expect(apache).toContain("Copyright (c) 2032 Grace Hopper");
+    expect(apache).toContain("Apache License");
+    expect(apache).toContain("Version 2.0");
 
-  it("writes the proprietary notice for UNLICENSED", async () => {
-    const dir = await makeTempDir();
-    await writeProjectLicense(dir, 2026, {
-      holder: "Jane Doe",
+    await writeProjectLicense(projectDir, 2033, {
+      holder: "Alan Turing",
       license: "UNLICENSED",
     });
-    const text = await readFromFile(dir, "LICENSE");
-    expect(text).toContain("All rights reserved.");
-    expect(text).toContain("Copyright (c) 2026 Jane Doe");
-    expect(text.endsWith("\n")).toBe(true);
-  });
-
-  it("writes no LICENSE file when the project has no license", async () => {
-    const dir = await makeTempDir();
-    await writeProjectLicense(dir, 2026, {
-      holder: "Jane Doe",
-      license: "none",
-    });
-    await expect(readFromFile(dir, "LICENSE")).rejects.toThrow();
-  });
-});
-
-describe("configureSite", () => {
-  it("writes src/config/site.ts with the project identity", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(
-      join(dir, "package.json"),
-      JSON.stringify({
-        name: "my-project",
-        dependencies: { react: "19.3.0" },
-        devDependencies: { vite: "8.3.1", typescript: "7.0.2" },
-      }),
+    const unlicensed = await readTextFile(joinPath(projectDir, "LICENSE"));
+    expect(unlicensed).toBe(
+      licenseFileContent("UNLICENSED", { holder: "Alan Turing", year: 2033 }),
     );
-    await configureSite(dir, "my-project");
-    const site = await readFromFile(dir, "src", "config", "site.ts");
-    expect(site).toContain('name: "my-project",');
-    expect(site).toContain('title: "my-project",');
-    expect(site).toContain("React 19 + Vite 8 + TypeScript 7");
-    expect(site).toContain("https://cdn.raulmoracode.com/icons/favicon.ico");
-    expect(site).toContain('twitter: "@raulmoracode",');
-    expect(site).toContain('url: "",');
-    expect(site).toContain("} as const;");
-    expect(site).toContain('socialImage: "/imagen.png",');
-    expect(site).toContain(
-      'favicon: "https://cdn.raulmoracode.com/icons/favicon.ico",',
-    );
-    expect(site.endsWith("\n")).toBe(true);
+    expect(unlicensed).toContain("All rights reserved.");
+    expect(unlicensed).toContain("Copyright (c) 2033 Alan Turing");
   });
 
-  it("falls back to the brand name when there is no project name", async () => {
-    const dir = await makeTempDir();
-    await writeTextFile(join(dir, "package.json"), "{}");
-    await configureSite(dir, "   ");
-    const site = await readFromFile(dir, "src", "config", "site.ts");
-    expect(site).toContain('name: "raulmoracode",');
-    expect(site).not.toContain("+ TypeScript");
+  it("removes LICENSE when the choice is none", async () => {
+    const licensePath = joinPath(projectDir, "LICENSE");
+    await writeTextFile(licensePath, "old license");
+
+    await writeProjectLicense(projectDir, 2034, { license: "none" });
+
+    expect(await pathExists(licensePath)).toBe(false);
   });
 });
 
-describe("configureCi", () => {
-  it("writes .github/workflows/ci.yml with the validation steps", async () => {
-    const dir = await makeTempDir();
-    await configureCi(dir);
-    const workflow = await readFromFile(dir, ".github", "workflows", "ci.yml");
-    expect(workflow).toContain("name: CI");
-    expect(workflow).toContain("pnpm install --no-frozen-lockfile");
-    expect(workflow).toContain("pnpm check");
-    expect(workflow).toContain("pnpm test");
-    expect(workflow).toContain("pnpm build");
-    expect(workflow.endsWith("\n")).toBe(true);
-  });
-
-  it("omits pnpm check and pnpm test without Biome or testing", async () => {
-    const dir = await makeTempDir();
-    await configureCi(dir, {
-      ...FULL_TECH_SELECTION,
-      biome: false,
-      testing: false,
+describe("configureDocs", () => {
+  it("writes the six documentation files", async () => {
+    await configureDocs(projectDir, {
+      projectName: "demo-app",
+      githubUrl: "https://github.com/ada/demo-app",
+      frameworkLabel: "React + Vite",
     });
-    const workflow = await readFromFile(dir, ".github", "workflows", "ci.yml");
-    expect(workflow).toContain("pnpm install --no-frozen-lockfile");
-    expect(workflow).not.toContain("pnpm check");
-    expect(workflow).not.toContain("pnpm test");
-    expect(workflow).toContain("pnpm build");
-  });
 
-  it("keeps pnpm check and pnpm test with Biome and testing selected", async () => {
-    const dir = await makeTempDir();
-    await configureCi(dir, {
-      ...FULL_TECH_SELECTION,
-      biome: true,
-      testing: true,
-    });
-    const workflow = await readFromFile(dir, ".github", "workflows", "ci.yml");
-    expect(workflow).toContain("pnpm check");
-    expect(workflow).toContain("pnpm test");
-  });
-});
-
-describe("configureDependabot", () => {
-  it("writes .github/dependabot.yml with the exact template", async () => {
-    const dir = await makeTempDir();
-    await configureDependabot(dir);
-    const yaml = await readFromFile(dir, ".github", "dependabot.yml");
-    expect(yaml).toBe(dependabotYaml());
-    expect(yaml).toContain("package-ecosystem: npm");
-    expect(yaml).toContain("versioning-strategy: increase");
-    expect(yaml.endsWith("\n")).toBe(true);
-  });
-});
-
-describe("configureChangelog", () => {
-  it("writes CHANGELOG.md following Keep a Changelog", async () => {
-    const dir = await makeTempDir();
-    await configureChangelog(dir);
-    const changelog = await readFromFile(dir, "CHANGELOG.md");
-    expect(changelog).toContain("# Changelog");
-    expect(changelog).toContain("## [Unreleased]");
-    expect(changelog).toContain("### Added");
-    expect(changelog.endsWith("\n")).toBe(true);
+    for (const file of [
+      "AGENTS.md",
+      "SECURITY.md",
+      "CODE_OF_CONDUCT.md",
+      "CONTRIBUTING.md",
+      "ARCHITECTURE.md",
+      "README.md",
+    ]) {
+      const content = await readTextFile(joinPath(projectDir, file));
+      expect(content.trim().length, file).toBeGreaterThan(0);
+    }
+    const readme = await readTextFile(joinPath(projectDir, "README.md"));
+    expect(readme).toContain("# demo-app");
+    expect(readme).toContain("React + Vite");
   });
 });

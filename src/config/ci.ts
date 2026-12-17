@@ -1,30 +1,16 @@
-import { FULL_TECH_SELECTION, type TechSelection } from "./tech.js";
-
 /** Name of the CI job in the generated `.github/workflows/ci.yml`. */
 export const CI_VALIDATE_JOB = "validate";
 
-export function ciWorkflowYaml(
-  selection: TechSelection = FULL_TECH_SELECTION,
-): string {
-  const steps = [
-    "      - run: pnpm install --no-frozen-lockfile",
-    ...(selection.biome ? ["      - run: pnpm check"] : []),
-    "      - run: pnpm typecheck",
-    ...(selection.testing ? ["      - run: pnpm test"] : []),
-    "      - run: pnpm build",
-    ...(selection.playwright
-      ? [
-          "      - run: pnpm exec playwright install --with-deps chromium",
-          "      - run: pnpm e2e",
-        ]
-      : []),
-  ];
+export function ciWorkflowYaml(): string {
   return [
     "name: CI",
     "",
     "on:",
     "  push:",
     "  pull_request:",
+    "",
+    "permissions:",
+    "  contents: read",
     "",
     "jobs:",
     `  ${CI_VALIDATE_JOB}:`,
@@ -41,7 +27,13 @@ export function ciWorkflowYaml(
     "          node-version: 24",
     "          cache: pnpm",
     "",
-    ...steps,
+    "      - run: pnpm install --frozen-lockfile",
+    "      - run: pnpm check",
+    "      - run: pnpm typecheck",
+    "      - run: pnpm test",
+    "      - run: pnpm build",
+    "      - run: pnpm exec playwright install --with-deps chromium",
+    "      - run: pnpm e2e",
     "",
   ].join("\n");
 }
