@@ -108,11 +108,14 @@ describe("parseArgs", () => {
 });
 
 describe("help and version output", () => {
-  it("VERSION matches package.json", async () => {
+  it("VERSION matches package.json and is not duplicated in source", async () => {
     const pkg = JSON.parse(
       await readFile(join(root, "package.json"), "utf8"),
     ) as { version: string };
     expect(VERSION).toBe(pkg.version);
+    const source = await readFile(join(root, "src/cli/args.ts"), "utf8");
+    expect(source).not.toMatch(/VERSION\s*=\s*["']\d+\.\d+\.\d+/);
+    expect(source).toContain("package.json");
   });
 
   it("help text documents usage and options", () => {

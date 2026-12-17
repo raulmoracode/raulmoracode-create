@@ -1,4 +1,10 @@
-export const VERSION = "1.5.1";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const packageJson = require("../../package.json") as { version: string };
+
+/** Single source of truth: `package.json`. */
+export const VERSION: string = packageJson.version;
 
 export type CliCommand = "create" | "upgrade" | "doctor";
 
