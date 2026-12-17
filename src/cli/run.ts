@@ -1,5 +1,6 @@
 import { intro, log, tasks } from "@clack/prompts";
 import { selectedExtraLabels } from "../config/extras.js";
+import { licenseDisplayName } from "../config/license.js";
 import { getFramework } from "../frameworks/index.js";
 import {
   configureBiome,
@@ -14,6 +15,10 @@ import {
   configureEnvExample,
 } from "../generators/configure-env.js";
 import { configureGitHooks } from "../generators/configure-git-hooks.js";
+import {
+  openInOpencode,
+  openInVsCode,
+} from "../generators/configure-open-editors.js";
 import { configureOpencode } from "../generators/configure-opencode.js";
 import { configurePlaywright } from "../generators/configure-playwright.js";
 import {
@@ -31,12 +36,11 @@ import { createCommit } from "../git/commit.js";
 import { initRepository } from "../git/init.js";
 import { push, remoteHasDivergentCommits } from "../git/push.js";
 import { addRemote, lsRemote } from "../git/remote.js";
-import { promptAuthor } from "../prompts/author.js";
-import { promptOpenInVscode } from "../prompts/confirm.js";
 import { promptExtras } from "../prompts/extras.js";
 import { promptFramework } from "../prompts/framework.js";
 import { promptGitHubUrl } from "../prompts/github.js";
-import { promptLicense } from "../prompts/license.js";
+import { promptLicense, promptLicenseHolder } from "../prompts/license.js";
+import { promptOpenInOpencode, promptOpenInVscode } from "../prompts/open.js";
 import { promptProjectName } from "../prompts/project.js";
 import { ExecError, exec } from "../utils/exec.js";
 import {
@@ -53,10 +57,10 @@ import { showFarewell, showInfo, showSummary, showWarning } from "./output.js";
 const MINIMUM_NODE_MAJOR = 24;
 
 export const REMOTE_CONFLICT_MESSAGE = [
-  "El repositorio remoto ya contiene cambios que no existen localmente.",
+  "The remote repository already contains changes that do not exist locally.",
   "",
-  "No se realizará ningún push destructivo.",
-  "Por favor, revisa el repositorio y vuelve a ejecutar el proceso.",
+  "No destructive push will be performed.",
+  "Review the repository and run the process again.",
 ].join("\n");
 
 export class PreflightError extends Error {}
@@ -92,10 +96,10 @@ async function requireCommand(
   } catch (error) {
     if (error instanceof ExecError && error.spawnError) {
       throw new PreflightError(
-        `${command} no está instalado o no disponible en el PATH.\n${instructions}`,
+        `${command} is not installed or not available in PATH.\n${instructions}`,
       );
     }
-    throw new PreflightError(`No se pudo ejecutar "${command} --version".`);
+    throw new PreflightError(`Could not run "${command} --version".`);
   }
 }
 
@@ -106,8 +110,8 @@ async function requireGitIdentity(verbose: boolean): Promise<void> {
   });
   if (!name.stdout.trim() || !email.stdout.trim()) {
     throw new PreflightError(
-      "Git no tiene configurada la identidad (user.name y user.email), necesaria para crear el commit inicial.\n" +
-        'Ejecuta: git config --global user.name "Tu Nombre" && git config --global user.email "tu@email.com"',
+      "Git identity is not configured (user.name and user.email), which is required to create the initial commit.\n" +
+        'Run: git config --global user.name "Your Name" && git config --global user.email "you@example.com"',
     );
   }
 }
@@ -116,17 +120,17 @@ async function preflightChecks(verbose: boolean): Promise<void> {
   const nodeCheck = satisfiesNodeVersion(process.version, MINIMUM_NODE_MAJOR);
   if (!nodeCheck.valid) {
     throw new PreflightError(
-      `${nodeCheck.error}\nInstala Node.js ${MINIMUM_NODE_MAJOR} LTS: https://nodejs.org`,
+      `${nodeCheck.error}\nInstall Node.js ${MINIMUM_NODE_MAJOR} or newer: https://nodejs.org`,
     );
   }
   await requireCommand(
     "pnpm",
-    "Instala pnpm: https://pnpm.io/installation",
+    "Install pnpm: https://pnpm.io/installation",
     verbose,
   );
   await requireCommand(
     "git",
-    "Instala Git: https://git-scm.com/downloads",
+    "Install Git: https://git-scm.com/downloads",
     verbose,
   );
   await requireGitIdentity(verbose);
@@ -143,8 +147,8 @@ async function checkDestination(projectName: string): Promise<{
       return { projectDir, reusedEmptyDir: true };
     }
     throw new PreflightError(
-      `El directorio "./${projectName}" ya existe y no está vacío.\n` +
-        "Muévelo, renómbralo o elimínalo antes de continuar. No se borrará ningún contenido existente.",
+      `The "./${projectName}" directory already exists and is not empty.\n` +
+        "Move, rename or delete it before continuing. No existing content will be deleted.",
     );
   }
   return { projectDir, reusedEmptyDir: false };
@@ -158,14 +162,19 @@ async function checkRemoteAccess(
     await lsRemote(githubUrl, verbose);
   } catch {
     throw new PreflightError(
-      `No se pudo acceder al repositorio ${githubUrl}.\n` +
-        "Comprueba la URL, tu conexión a internet y tu autenticación de GitHub (https o gh auth).",
+      `Could not access repository ${githubUrl}.\n` +
+        "Check the URL, your internet connection and your Git credentials (https or ssh).",
     );
   }
 }
 
 export interface RunOptions {
   verbose?: boolean;
+}
+
+interface RunTask {
+  title: string;
+  task: (message: (text: string) => void) => Promise<string>;
 }
 
 export async function run(options: RunOptions = {}): Promise<void> {
@@ -187,17 +196,19 @@ export async function run(options: RunOptions = {}): Promise<void> {
     for (const note of notes) {
       showInfo(note);
     }
-    const author = await promptAuthor();
     const license = await promptLicense();
+    const holder = license === "none" ? null : await promptLicenseHolder();
 
     const { projectDir, reusedEmptyDir } = await checkDestination(projectName);
     cleanupDir = projectDir;
     restoreEmptyDir = reusedEmptyDir;
-    await checkRemoteAccess(githubUrl, verbose);
+    if (githubUrl.length > 0) {
+      await checkRemoteAccess(githubUrl, verbose);
+    }
 
     const framework = getFramework(frameworkId);
-
-    await tasks([
+    const hasGitHub = githubUrl.length > 0;
+    const runTasks: RunTask[] = [
       {
         title: "Creating project",
         task: async (message) => {
@@ -237,8 +248,8 @@ export async function run(options: RunOptions = {}): Promise<void> {
           await configureChangelog(projectDir);
           message("Writing LICENSE");
           await writeProjectLicense(projectDir, new Date().getFullYear(), {
-            holder: author.name,
             license,
+            holder: holder ?? "",
           });
           await augmentGitignore(projectDir);
           message("Configuring OpenCode");
@@ -251,8 +262,8 @@ export async function run(options: RunOptions = {}): Promise<void> {
             projectName,
             githubUrl,
             {
-              author,
               license,
+              holder,
             },
           );
           return "Project created";
@@ -265,11 +276,18 @@ export async function run(options: RunOptions = {}): Promise<void> {
           message("Installing base and extra dependencies");
           await installDependencies(projectDir, framework, verbose, extras);
           await configureHuskyPrepare(projectDir);
+          return "Dependencies installed";
+        },
+      },
+      {
+        title: "Configuring workspace",
+        task: async (message) => {
+          failedStep = "Configuring workspace";
           message("Configuring pnpm workspace");
           await configureWorkspace(projectDir, extras, verbose);
           message("Formatting project with Biome");
           await formatProject(projectDir, verbose);
-          return "Dependencies installed";
+          return "Workspace configured";
         },
       },
       {
@@ -284,23 +302,27 @@ export async function run(options: RunOptions = {}): Promise<void> {
           return "Git initialized";
         },
       },
-      {
+    ];
+    if (hasGitHub) {
+      runTasks.push({
         title: "Configuring remote",
         task: async () => {
           failedStep = "Configuring remote";
           await addRemote(projectDir, githubUrl, verbose);
           return "Remote configured";
         },
+      });
+    }
+    runTasks.push({
+      title: "Creating initial commit",
+      task: async () => {
+        failedStep = "Creating initial commit";
+        await createCommit(projectDir, verbose);
+        return "Initial commit created";
       },
-      {
-        title: "Creating initial commit",
-        task: async () => {
-          failedStep = "Creating initial commit";
-          await createCommit(projectDir, verbose);
-          return "Initial commit created";
-        },
-      },
-      {
+    });
+    if (hasGitHub) {
+      runTasks.push({
         title: "Pushing to GitHub",
         task: async () => {
           failedStep = "Pushing to GitHub";
@@ -314,30 +336,31 @@ export async function run(options: RunOptions = {}): Promise<void> {
           await push(projectDir, verbose);
           return "Pushed to GitHub";
         },
-      },
-    ]);
+      });
+    }
+    await tasks(runTasks);
 
     showSummary({
       projectName,
       githubUrl,
       frameworkLabel: framework.label,
+      licenseLabel: licenseDisplayName(license),
+      holder,
       extras: selectedExtraLabels(extras),
     });
 
-    const openInVscode = await promptOpenInVscode();
-    if (openInVscode) {
-      try {
-        await exec("code", ["."], { cwd: projectDir, verbose });
-      } catch (error) {
-        if (error instanceof ExecError && error.spawnError) {
-          showWarning(
-            'El comando "code" no está disponible. Abre el proyecto manualmente con VS Code.',
-          );
-        } else {
-          showWarning(
-            "No se pudo abrir VS Code automáticamente. Abre el proyecto manualmente.",
-          );
-        }
+    const openVscode = await promptOpenInVscode();
+    const openOpencode = await promptOpenInOpencode();
+    if (openVscode) {
+      const warning = await openInVsCode(projectDir, verbose);
+      if (warning) {
+        showWarning(warning);
+      }
+    }
+    if (openOpencode) {
+      const warning = await openInOpencode(projectDir, verbose);
+      if (warning) {
+        showWarning(warning);
       }
     }
     showFarewell();
@@ -363,10 +386,10 @@ export async function run(options: RunOptions = {}): Promise<void> {
     if (cancelled) {
       if (cleaned) {
         log.error(
-          `Operación cancelada. Se eliminó "./${projectName}" (todo su contenido lo había creado el CLI).`,
+          `Operation cancelled. Removed "./${projectName}" (all its content was created by the CLI).`,
         );
       } else {
-        log.error("Operación cancelada por el usuario.");
+        log.error("Operation cancelled by the user.");
       }
       process.exit(130);
     }
@@ -377,13 +400,11 @@ export async function run(options: RunOptions = {}): Promise<void> {
     }
     if (cleaned) {
       showWarning(
-        `Se eliminó "./${projectName}" (todo su contenido lo había creado el CLI). ` +
-          "Vuelve a ejecutar raulmoracode-create para reintentar.",
+        `Removed "./${projectName}" (all its content was created by the CLI). Run raulmoracode-create again to retry.`,
       );
     } else if (failedStep === "Pushing to GitHub") {
       showWarning(
-        `El proyecto está completo en "./${projectName}": solo falló el push. ` +
-          `Reintenta con: git -C "./${projectName}" push -u origin main`,
+        `The project is complete in "./${projectName}": only the push failed. Retry with: git -C "./${projectName}" push -u origin main`,
       );
     }
     process.exit(1);

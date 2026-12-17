@@ -148,8 +148,8 @@ describe("preflight errors", () => {
 
   it("remote conflict message asks the user to review without destructive actions", () => {
     expect(REMOTE_CONFLICT_MESSAGE).toContain(
-      "No se realizará ningún push destructivo",
+      "No destructive push will be performed",
     );
-    expect(REMOTE_CONFLICT_MESSAGE).toContain("revisa el repositorio");
+    expect(REMOTE_CONFLICT_MESSAGE).toContain("Review the repository");
   });
 });

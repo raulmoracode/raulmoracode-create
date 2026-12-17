@@ -5,24 +5,24 @@ import { ensureNotCancelled } from "./cancel.js";
 export async function promptFramework(): Promise<Framework> {
   const framework = ensureNotCancelled(
     await select({
-      message: "¿Qué tecnología quieres utilizar?",
+      message: "Which framework do you want to use?",
       options: [
         {
           value: "vite",
           label: "React + Vite",
-          hint: "Vite 8, React 19 y TypeScript 7",
+          hint: "Vite, React and TypeScript",
         },
         {
           value: "next",
           label: "Next.js",
-          hint: "Next.js 16, App Router y React 19",
+          hint: "App Router, React and TypeScript",
         },
       ],
       initialValue: "vite",
     }),
   );
   if (!isFramework(framework)) {
-    throw new Error(`Framework desconocido: ${String(framework)}`);
+    throw new Error(`Unknown framework: ${String(framework)}`);
   }
   return framework;
 }

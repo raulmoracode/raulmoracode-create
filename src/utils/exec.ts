@@ -53,6 +53,8 @@ function resolveExecutable(name: string): string {
   if (/[\\/]/.test(name)) return name;
   if (name.endsWith(".cmd") || name.endsWith(".exe") || name.endsWith(".bat"))
     return name;
+  if (name === "cmd") return "cmd.exe";
+  if (name === "wt") return "wt.exe";
   return `${name}.cmd`;
 }
 

@@ -43,39 +43,38 @@ export function validateProjectName(name: string): ValidationResult {
   if (name.length === 0) {
     return {
       valid: false,
-      error: "El nombre del proyecto no puede estar vacío.",
+      error: "The project name cannot be empty.",
     };
   }
   if (name !== name.trim()) {
     return {
       valid: false,
-      error:
-        "El nombre del proyecto no puede contener espacios al inicio o al final.",
+      error: "The project name cannot start or end with whitespace.",
     };
   }
   if (name.length > MAX_PROJECT_NAME_LENGTH) {
     return {
       valid: false,
-      error: `El nombre del proyecto no puede superar ${MAX_PROJECT_NAME_LENGTH} caracteres.`,
+      error: `The project name cannot exceed ${MAX_PROJECT_NAME_LENGTH} characters.`,
     };
   }
   if (name.startsWith(".") || name.startsWith("_")) {
     return {
       valid: false,
-      error: "El nombre del proyecto no puede empezar por '.' o '_'.",
+      error: "The project name cannot start with '.' or '_'.",
     };
   }
   if (!PROJECT_NAME_REGEX.test(name)) {
     return {
       valid: false,
       error:
-        "El nombre del proyecto solo puede contener minúsculas, números y los caracteres '-', '_', '.', '~'.",
+        "The project name can only contain lowercase letters, numbers and the characters '-', '_', '.', '~'.",
     };
   }
   if (RESERVED_PROJECT_NAMES.has(name.toLowerCase())) {
     return {
       valid: false,
-      error: `"${name}" es un nombre reservado y no puede utilizarse.`,
+      error: `"${name}" is a reserved name and cannot be used.`,
     };
   }
   return { valid: true };
@@ -90,26 +89,26 @@ export function validateGitHubUrl(url: string): GitHubUrlResult {
   if (url.length === 0) {
     return {
       valid: false,
-      error: "La URL del repositorio no puede estar vacía.",
+      error: "The repository URL cannot be empty.",
     };
   }
   let parsed: URL;
   try {
     parsed = new URL(url);
   } catch {
-    return { valid: false, error: "La URL proporcionada no es válida." };
+    return { valid: false, error: "The provided URL is not valid." };
   }
   if (parsed.protocol !== "https:") {
     return {
       valid: false,
-      error: "La URL del repositorio debe utilizar https://.",
+      error: "The repository URL must use https://.",
     };
   }
   if (parsed.hostname !== "github.com") {
-    return { valid: false, error: "La URL debe apuntar a github.com." };
+    return { valid: false, error: "The URL must point to github.com." };
   }
   if (parsed.username || parsed.password) {
-    return { valid: false, error: "La URL no debe incluir credenciales." };
+    return { valid: false, error: "The URL must not include credentials." };
   }
   const parts = parsed.pathname
     .replace(/\/+$/, "")
@@ -119,18 +118,18 @@ export function validateGitHubUrl(url: string): GitHubUrlResult {
   if (parts.length !== 2) {
     return {
       valid: false,
-      error: "Formato esperado: https://github.com/<usuario>/<repositorio>",
+      error: "Expected format: https://github.com/<owner>/<repository>",
     };
   }
   const [owner, repo] = parts as [string, string];
   if (!GITHUB_OWNER_REGEX.test(owner)) {
     return {
       valid: false,
-      error: "El nombre de usuario de GitHub no es válido.",
+      error: "The GitHub username is not valid.",
     };
   }
   if (!GITHUB_REPO_REGEX.test(repo) || repo === "." || repo === "..") {
-    return { valid: false, error: "El nombre del repositorio no es válido." };
+    return { valid: false, error: "The repository name is not valid." };
   }
   return { valid: true, owner, repo };
 }
@@ -145,8 +144,15 @@ export function validateFramework(value: unknown): ValidationResult {
   }
   return {
     valid: false,
-    error: `Framework desconocido: ${String(value)}. Valores válidos: "vite", "next".`,
+    error: `Unknown framework: ${String(value)}. Valid values: "vite", "next".`,
   };
+}
+
+export function validateLicenseHolder(name: string): ValidationResult {
+  if (name.trim().length === 0) {
+    return { valid: false, error: "The license holder cannot be empty." };
+  }
+  return { valid: true };
 }
 
 export function satisfiesNodeVersion(
@@ -157,20 +163,20 @@ export function satisfiesNodeVersion(
   if (!match) {
     return {
       valid: false,
-      error: `No se pudo interpretar la versión de Node.js: ${version}`,
+      error: `Could not parse the Node.js version: ${version}`,
     };
   }
   const major = Number(match[1]);
   if (!Number.isFinite(major)) {
     return {
       valid: false,
-      error: `No se pudo interpretar la versión de Node.js: ${version}`,
+      error: `Could not parse the Node.js version: ${version}`,
     };
   }
   if (major < minimumMajor) {
     return {
       valid: false,
-      error: `Se requiere Node.js ${minimumMajor} o superior. Versión actual: ${version}.`,
+      error: `Node.js ${minimumMajor} or higher is required. Current version: ${version}.`,
     };
   }
   return { valid: true };

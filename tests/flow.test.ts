@@ -1,0 +1,403 @@
+import { existsSync } from "node:fs";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const execMock = vi.hoisted(() => vi.fn());
+
+vi.mock("../src/utils/exec.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/utils/exec.js")>();
+  return { ...actual, exec: execMock };
+});
+
+const state = vi.hoisted(() => ({
+  answers: [] as string[],
+  selectAnswers: [] as string[],
+  extras: [] as string[],
+  confirmAnswers: [] as boolean[],
+  confirmSnapshots: [] as string[][],
+  taskTitles: [] as string[],
+}));
+
+vi.mock("@clack/prompts", () => ({
+  intro: vi.fn(),
+  outro: vi.fn(),
+  log: {
+    success: vi.fn(),
+    message: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    step: vi.fn(),
+    info: vi.fn(),
+  },
+  tasks: vi.fn(
+    async (
+      list: Array<{
+        title: string;
+        task: (message: (text: string) => void) => Promise<string>;
+      }>,
+    ) => {
+      state.taskTitles = list.map((item) => item.title);
+      for (const item of list) {
+        await item.task(vi.fn());
+      }
+    },
+  ),
+  select: vi.fn(async () => state.selectAnswers.shift() ?? "MIT"),
+  multiselect: vi.fn(async () => [...state.extras]),
+  text: vi.fn(async () => state.answers.shift() ?? ""),
+  confirm: vi.fn(async () => {
+    state.confirmSnapshots.push(
+      execMock.mock.calls.map(
+        ([command, args]: [string, string[]]) => `${command} ${args.join(" ")}`,
+      ),
+    );
+    return state.confirmAnswers.shift() ?? false;
+  }),
+  cancel: vi.fn(),
+  isCancel: () => false,
+}));
+
+import {
+  log,
+  confirm as promptConfirm,
+  text as promptText,
+} from "@clack/prompts";
+import { run } from "../src/cli/run.js";
+import { ExecError } from "../src/utils/exec.js";
+
+const OPEN_COMMANDS = new Set([
+  "code",
+  "osascript",
+  "x-terminal-emulator",
+  "gnome-terminal",
+  "konsole",
+  "xterm",
+  "wt",
+  "cmd",
+]);
+
+const nodeMajor = Number(/^v?(\d+)/.exec(process.version)?.[1] ?? 0);
+const itNode24 = nodeMajor >= 24 ? it : it.skip;
+
+const originalCwd = process.cwd();
+let workDir = "";
+let exitSpy: ReturnType<typeof vi.spyOn>;
+
+const textMock = promptText as unknown as ReturnType<typeof vi.fn>;
+const confirmMock = promptConfirm as unknown as ReturnType<typeof vi.fn>;
+const warnMock = log.warn as unknown as ReturnType<typeof vi.fn>;
+const errorMock = log.error as unknown as ReturnType<typeof vi.fn>;
+const successMock = log.success as unknown as ReturnType<typeof vi.fn>;
+
+function execFailure(command: string, args: string[]): ExecError {
+  return new ExecError({
+    command,
+    args,
+    code: null,
+    signal: null,
+    stdout: "",
+    stderr: "",
+    spawnError: "spawn ENOENT",
+  });
+}
+
+function baseExec(
+  command: string,
+  args: string[],
+  options: { cwd?: string },
+  failOpenings = false,
+) {
+  return (async () => {
+    if (args[0] === "--version") {
+      return {
+        code: 0,
+        stdout: command === "pnpm" ? "12.6.0\n" : "git version 2.50.0\n",
+        stderr: "",
+      };
+    }
+    if (command === "git" && args[0] === "config") {
+      return { code: 0, stdout: "Test User\n", stderr: "" };
+    }
+    if (command === "pnpm" && args[0] === "create") {
+      const name = args[2] as string;
+      const projectDir = join(options.cwd ?? workDir, name);
+      await mkdir(projectDir, { recursive: true });
+      await writeFile(
+        join(projectDir, "package.json"),
+        `${JSON.stringify(
+          {
+            name,
+            dependencies: { react: "^19.2.0" },
+            devDependencies: {},
+          },
+          null,
+          2,
+        )}\n`,
+      );
+      return { code: 0, stdout: "", stderr: "" };
+    }
+    if (command === "pnpm" && args[0] === "list") {
+      return { code: 0, stdout: "[]", stderr: "" };
+    }
+    if (failOpenings && OPEN_COMMANDS.has(command)) {
+      throw execFailure(command, args);
+    }
+    return { code: 0, stdout: "", stderr: "" };
+  })();
+}
+
+function calledCommands(): Array<[string, string[]]> {
+  return execMock.mock.calls.map(([command, args]) => [command, args]);
+}
+
+function setupScenario(options: {
+  answers: string[];
+  selectAnswers: string[];
+  extras?: string[];
+  confirmAnswers: boolean[];
+}): void {
+  state.answers = [...options.answers];
+  state.selectAnswers = [...options.selectAnswers];
+  state.extras = [...(options.extras ?? [])];
+  state.confirmAnswers = [...options.confirmAnswers];
+  state.confirmSnapshots = [];
+  state.taskTitles = [];
+}
+
+beforeEach(async () => {
+  execMock.mockReset();
+  textMock.mockClear();
+  confirmMock.mockClear();
+  warnMock.mockClear();
+  errorMock.mockClear();
+  successMock.mockClear();
+  workDir = await realpath(await mkdtemp(join(tmpdir(), "raulmoracode-flow-")));
+  process.chdir(workDir);
+  exitSpy = vi
+    .spyOn(process, "exit")
+    .mockImplementation((() => undefined) as never);
+});
+
+afterEach(async () => {
+  exitSpy.mockRestore();
+  process.chdir(originalCwd);
+  await rm(workDir, { recursive: true, force: true });
+});
+
+describe("run() flow", () => {
+  itNode24(
+    "opens nothing until both confirmation answers are known, then opens both windows",
+    async () => {
+      setupScenario({
+        answers: ["demo-local", "", "Jane Doe"],
+        selectAnswers: ["vite", "MIT"],
+        confirmAnswers: [true, true],
+      });
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+
+      await run({ verbose: false });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(errorMock).not.toHaveBeenCalled();
+      expect(state.taskTitles).toEqual([
+        "Creating project",
+        "Installing dependencies",
+        "Configuring workspace",
+        "Initializing Git",
+        "Creating initial commit",
+      ]);
+
+      // No opening process ran before either confirmation answer was resolved.
+      expect(state.confirmSnapshots).toHaveLength(2);
+      for (const snapshot of state.confirmSnapshots) {
+        for (const entry of snapshot) {
+          const [command] = entry.split(" ");
+          expect(OPEN_COMMANDS.has(command ?? ""), entry).toBe(false);
+        }
+      }
+
+      const commands = calledCommands();
+      expect(
+        commands.some(
+          ([command, args]) =>
+            command === "code" &&
+            args[0] === "-n" &&
+            args[1] === resolve(workDir, "demo-local"),
+        ),
+      ).toBe(true);
+      expect(
+        commands.some(
+          ([command]) => OPEN_COMMANDS.has(command) && command !== "code",
+        ),
+      ).toBe(true);
+
+      // Optional GitHub URL was left empty: no remote, no ls-remote, no push.
+      expect(
+        commands.some(
+          ([command, args]) =>
+            command === "git" &&
+            ["remote", "ls-remote", "push"].includes(args[0] ?? ""),
+        ),
+      ).toBe(false);
+
+      const pkg = JSON.parse(
+        await readFile(join(workDir, "demo-local", "package.json"), "utf8"),
+      ) as Record<string, unknown>;
+      expect(pkg.author).toBe("Jane Doe");
+      expect(pkg.license).toBe("MIT");
+      expect("homepage" in pkg).toBe(false);
+      expect("repository" in pkg).toBe(false);
+      const license = await readFile(
+        join(workDir, "demo-local", "LICENSE"),
+        "utf8",
+      );
+      expect(license).toContain("MIT License");
+      expect(license).toContain("Copyright (c) ");
+      expect(license).toContain("Jane Doe");
+      const readme = await readFile(
+        join(workDir, "demo-local", "README.md"),
+        "utf8",
+      );
+      expect(readme).not.toContain("https://github.com");
+      expect(warnMock).not.toHaveBeenCalled();
+    },
+  );
+
+  itNode24(
+    "skips the holder prompt and omits LICENSE, license and author when license is None",
+    async () => {
+      setupScenario({
+        answers: ["demo-none", ""],
+        selectAnswers: ["vite", "none"],
+        confirmAnswers: [false, false],
+      });
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+
+      await run({ verbose: false });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      // Only project name and GitHub URL were asked; no holder prompt.
+      expect(textMock).toHaveBeenCalledTimes(2);
+      const pkg = JSON.parse(
+        await readFile(join(workDir, "demo-none", "package.json"), "utf8"),
+      ) as Record<string, unknown>;
+      expect("license" in pkg).toBe(false);
+      expect("author" in pkg).toBe(false);
+      expect(existsSync(join(workDir, "demo-none", "LICENSE"))).toBe(false);
+      expect(successMock).toHaveBeenCalledWith("Project created successfully.");
+      // Both answers were No: no opening process ran at all.
+      expect(
+        calledCommands().some(([command]) => OPEN_COMMANDS.has(command)),
+      ).toBe(false);
+    },
+  );
+
+  itNode24(
+    "attributes a GitHub URL to origin and includes remote and push tasks",
+    async () => {
+      setupScenario({
+        answers: [
+          "demo-remote",
+          "https://github.com/raulmoracode/demo-remote",
+          "Jane Doe",
+        ],
+        selectAnswers: ["vite", "MIT"],
+        confirmAnswers: [false, false],
+      });
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+
+      await run({ verbose: false });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(state.taskTitles).toEqual([
+        "Creating project",
+        "Installing dependencies",
+        "Configuring workspace",
+        "Initializing Git",
+        "Configuring remote",
+        "Creating initial commit",
+        "Pushing to GitHub",
+      ]);
+      const commands = calledCommands();
+      expect(
+        commands.some(
+          ([command, args]) =>
+            command === "git" &&
+            args[0] === "ls-remote" &&
+            args[1] === "https://github.com/raulmoracode/demo-remote",
+        ),
+      ).toBe(true);
+      expect(
+        commands.some(
+          ([command, args]) =>
+            command === "git" &&
+            args[0] === "remote" &&
+            args[1] === "add" &&
+            args[2] === "origin" &&
+            args[3] === "https://github.com/raulmoracode/demo-remote",
+        ),
+      ).toBe(true);
+      expect(
+        commands.some(
+          ([command, args]) =>
+            command === "git" && args[0] === "push" && args[1] === "-u",
+        ),
+      ).toBe(true);
+      const pkg = JSON.parse(
+        await readFile(join(workDir, "demo-remote", "package.json"), "utf8"),
+      ) as Record<string, unknown>;
+      expect(pkg.homepage).toBe("https://github.com/raulmoracode/demo-remote");
+      expect(pkg.repository).toEqual({
+        type: "git",
+        url: "https://github.com/raulmoracode/demo-remote",
+      });
+    },
+  );
+
+  itNode24(
+    "warns in English when VS Code or OpenCode cannot be opened and still succeeds",
+    async () => {
+      setupScenario({
+        answers: ["demo-warn", "", "Jane Doe"],
+        selectAnswers: ["vite", "MIT"],
+        confirmAnswers: [true, true],
+      });
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options, true),
+      );
+
+      await run({ verbose: false });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(successMock).toHaveBeenCalledWith("Project created successfully.");
+      const warnings = warnMock.mock.calls.map(([message]) => String(message));
+      expect(
+        warnings.some((warning) =>
+          warning.includes('The "code" command is not available'),
+        ),
+      ).toBe(true);
+      expect(
+        warnings.some(
+          (warning) =>
+            warning.includes("Could not open OpenCode") &&
+            warning.includes("opencode"),
+        ),
+      ).toBe(true);
+    },
+  );
+});
