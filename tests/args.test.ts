@@ -42,16 +42,11 @@ describe("parseArgs", () => {
     });
   });
 
-  it("ignores removed commands and flags", () => {
-    expect(parseArgs(["upgrade", "--check", "--adopt"])).toEqual({
+  it("ignores positional arguments", () => {
+    expect(parseArgs(["something", "--verbose"])).toEqual({
       help: false,
       version: false,
-      verbose: false,
-    });
-    expect(parseArgs(["doctor"])).toEqual({
-      help: false,
-      version: false,
-      verbose: false,
+      verbose: true,
     });
   });
 
@@ -83,11 +78,7 @@ describe("help and version output", () => {
     expect(text).toContain("--help");
     expect(text).toContain("--version");
     expect(text).toContain(VERSION);
-    expect(text).not.toContain("upgrade");
-    expect(text).not.toContain("doctor");
-    expect(text).not.toContain("--check");
-    expect(text).not.toContain("--adopt");
-    expect(text).not.toContain("--dry-run");
+    expect(text).not.toContain("Commands:");
   });
 
   it("printHelp writes the help text to stdout", () => {

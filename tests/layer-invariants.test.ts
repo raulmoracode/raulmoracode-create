@@ -51,7 +51,6 @@ async function listModuleFiles(dir: string): Promise<string[]> {
   const entries = await readdir(dir, { withFileTypes: true });
   const files: string[] = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-    if (entry.name === "__snapshots__") continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
       files.push(...(await listModuleFiles(full)));

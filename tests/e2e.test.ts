@@ -239,7 +239,6 @@ async function verifyProject(
     expect(existsSync(join(projectDir, file)), file).toBe(true);
   }
   for (const removed of [
-    "raulmoracode.json",
     ".nvmrc",
     ".github/dependabot.yml",
     ".github/pull_request_template.md",

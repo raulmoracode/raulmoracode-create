@@ -23,7 +23,7 @@ const state = vi.hoisted(() => ({
   selectAnswers: [] as string[],
   extras: [] as string[],
   confirmAnswers: [] as boolean[],
-  confirmSnapshots: [] as string[][],
+  confirmCalls: [] as string[][],
   taskTitles: [] as string[],
 }));
 
@@ -55,7 +55,7 @@ vi.mock("@clack/prompts", () => ({
   multiselect: vi.fn(async () => [...state.extras]),
   text: vi.fn(async () => state.answers.shift() ?? ""),
   confirm: vi.fn(async () => {
-    state.confirmSnapshots.push(
+    state.confirmCalls.push(
       execMock.mock.calls.map(
         ([command, args]: [string, string[]]) => `${command} ${args.join(" ")}`,
       ),
@@ -169,7 +169,7 @@ function setupScenario(options: {
   state.selectAnswers = [...options.selectAnswers];
   state.extras = [...(options.extras ?? [])];
   state.confirmAnswers = [...options.confirmAnswers];
-  state.confirmSnapshots = [];
+  state.confirmCalls = [];
   state.taskTitles = [];
 }
 
@@ -219,9 +219,9 @@ describe("run() flow", () => {
       ]);
 
       // No opening process ran before either confirmation answer was resolved.
-      expect(state.confirmSnapshots).toHaveLength(2);
-      for (const snapshot of state.confirmSnapshots) {
-        for (const entry of snapshot) {
+      expect(state.confirmCalls).toHaveLength(2);
+      for (const calls of state.confirmCalls) {
+        for (const entry of calls) {
           const [command] = entry.split(" ");
           expect(OPEN_COMMANDS.has(command ?? ""), entry).toBe(false);
         }
