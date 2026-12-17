@@ -36,7 +36,7 @@ Before opening a pull request, run `pnpm check`, `pnpm lint`, `pnpm test` and `p
 2. Create a branch from an updated `main` named `<prefix>/<issue>-<slug>` (for example `fix/123-empty-name` or `feat/124-new-option`). Do not commit directly to `main`.
 3. Make one focused change per branch. Follow the architecture and layering rules in [`AGENTS.md`](AGENTS.md) and keep the diff free of unrelated formatting or refactors.
 4. Write or update tests for the behavior you change (unit tests with mocked `exec`/Clack, and E2E when scaffolding changes). Keep CLI messages and generated documentation in English.
-5. Commit with a Conventional Commit message matching the branch prefix (Commitlint enforces the format). Never force-push or rewrite shared history.
+5. Commit with a Conventional Commit message matching the branch prefix (generated projects enforce Conventional Commits with Commitlint; this repository follows the same convention). Never force-push or rewrite shared history.
 6. Push the branch and open a pull request against `main`.
 
 ## Pull request expectations
@@ -46,7 +46,7 @@ Before opening a pull request, run `pnpm check`, `pnpm lint`, `pnpm test` and `p
 - All required checks (`validate`, `e2e-vite`, `e2e-next`) must pass.
 - Do not introduce a runtime dependency in the CLI without a real reason (`@clack/prompts` is the only runtime dependency).
 - Do not reintroduce version anchors or CLI-owned project metadata in generated projects: official generator pins are preserved, CLI-added packages use standard pnpm ranges, and generated projects have no forced `engines`, `packageManager` or `.nvmrc`.
-- Keep `README.md`, `AGENTS.md`, `docs/PROJECT_SPEC.md`, `ARCHITECTURE.md` and `CHANGELOG.md` consistent with the change; document notable user-facing changes under `## [Unreleased]` in `CHANGELOG.md`.
+- Keep `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`, `docs/RELEASING.md` and `CHANGELOG.md` consistent with the change; document notable user-facing changes under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Reporting bugs and security issues
 

@@ -36,7 +36,7 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 - Language: strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `module`/`moduleResolution` `NodeNext`, internal imports carry `.js`).
 - Package manager: pnpm (`packageManager: pnpm@12.6.0`); engines: Node `>=24`; `.nvmrc` = `24`.
 - Root scripts: `build` (`tsc -p tsconfig.json`), `check` (`biome check .`), `format` (`biome format --write .`), `lint` (`biome lint .`), `test` (`vitest run`), `prepublishOnly` (`pnpm build`).
-- Root config files: `package.json`, `tsconfig.json`, `vitest.config.ts` (node environment, `tests/**/*.test.ts`), `biome.json` (local schema, 2-space formatter, assist organize imports, linter), `.nvmrc` (24), `.gitignore`.
+- Root config files: `package.json`, `tsconfig.json`, `vitest.config.ts` (node environment, `tests/**/*.test.ts`), `biome.json` (local schema, 2-space formatter, assist organize imports, linter), `.nvmrc` (24), `.editorconfig`, `.gitignore`, `.opencode/opencode.json`.
 - Root dependencies are exact pins. Generated projects are **not** pinned by the CLI (see §17).
 
 ---
@@ -117,8 +117,12 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 │   ├── ci.yml                      # main/PR validation + one E2E job per framework
 │   ├── e2e-scheduled.yml           # weekly + manual observe-only E2E matrix
 │   └── publish.yml                 # npm + GitHub Release on v* tags
+├── .opencode/
+│   └── opencode.json               # skills catalog configuration
 ├── package.json, tsconfig.json, vitest.config.ts, biome.json
-├── .nvmrc (24), .gitignore, README.md, AGENTS.md, CHANGELOG.md, LICENSE
+├── .editorconfig, .nvmrc (24), .gitignore
+├── README.md, AGENTS.md, ARCHITECTURE.md, CONTRIBUTING.md,
+│   SECURITY.md, CODE_OF_CONDUCT.md, CHANGELOG.md, LICENSE
 └── dist/                           # compiled output (generated, not versioned)
 ```
 
@@ -554,7 +558,7 @@ E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 
 | File | What it covers |
 |---|---|
-| `args.test.ts` | `parseArgs` defaults, each flag, combined flags, unknown/removed positional arguments and flags ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents creation and its options only; `printHelp` writes to stdout |
+| `args.test.ts` | `parseArgs` defaults, each flag, combined flags, unknown flags and positional arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents creation and its options only; `printHelp` writes to stdout |
 | `ci-workflow.test.ts` | `.github/workflows/ci.yml` step order across jobs; triggers on `main` pushes and pull requests; read-only permissions; Node 24 + pnpm cache; frozen-lockfile install; separate `e2e-next` / `e2e-vite` jobs with `E2E_FRAMEWORK`; no `--force`/history rewriting |
 | `config.test.ts` | Pure templates: `biomeConfig` (JSON validity, ignores, organizeImports, Tailwind CSS overrides), Tailwind CSS/Vite/PostCSS, `vitestConfig` + `smokeTest`, Playwright per-framework port/config + spec, components/registry/aliases/`cn()`, hooks + commitlint, env example per framework, editorconfig, OpenCode config, changelog, Next error pages, CI workflow, `.gitignore` merge/idempotency, extras cascade + labels, workspace YAML merge + `collectLockedPackages` |
 | `docs.test.ts` | All documentation templates end with a single LF newline and contain no machine paths/tokens; `agentsNotice` is only the template notice; `readmeMd` stack/scripts/Playwright note and optional GitHub link; `configureDocs` writes all six files exactly |

@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Security fixes are provided for the latest published major version of `@raulmoracode/create` (`2.x`, including the current release line). The `1.x` line is frozen at `1.5.1` and does not receive security fixes.
+Security fixes are provided for the latest published major version of `@raulmoracode/create`. The `1.x` line is frozen at `1.5.1` and receives only critical hotfixes, as described in [`docs/RELEASING.md`](docs/RELEASING.md).
 
 ## Reporting a vulnerability
 
