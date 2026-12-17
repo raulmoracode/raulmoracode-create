@@ -29,14 +29,17 @@ export class ExecError extends Error {
     stdout: string;
     stderr: string;
     spawnError?: string;
+    cause?: unknown;
   }) {
     const label = `${params.command} ${params.args.join(" ")}`.trim();
     const detail = params.spawnError
       ? `Failed to spawn "${params.command}": ${params.spawnError}`
       : params.stderr.trim() ||
         params.stdout.trim() ||
-        `Exited with code ${params.code}`;
-    super(`Command failed: ${label}\n${detail}`);
+        (params.signal
+          ? `Terminated by signal ${params.signal}`
+          : `Exited with code ${params.code}`);
+    super(`Command failed: ${label}\n${detail}`, { cause: params.cause });
     this.name = "ExecError";
     this.command = params.command;
     this.args = params.args;
@@ -116,6 +119,7 @@ export async function exec(
       stdout: "",
       stderr: "",
       spawnError: error instanceof Error ? error.message : String(error),
+      cause: error,
     });
   }
 }

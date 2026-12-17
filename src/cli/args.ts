@@ -7,17 +7,20 @@ const require = createRequire(import.meta.url);
 function readVersion(): string {
   // Source/tests resolve ../../package.json (src/cli -> repo root); the bundled
   // dist/index.js resolves ../package.json (dist -> package root).
+  let lastError: unknown;
   for (const candidate of ["../../package.json", "../package.json"]) {
     try {
       const packageJson = require(candidate) as { version?: unknown };
       if (typeof packageJson.version === "string" && packageJson.version) {
         return packageJson.version;
       }
-    } catch {
-      // Try the next location.
+    } catch (error) {
+      lastError = error;
     }
   }
-  throw new Error("Could not read the version from package.json");
+  throw new Error("Could not read the version from package.json", {
+    cause: lastError,
+  });
 }
 
 /** Single source of truth: `package.json`. */

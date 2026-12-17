@@ -116,7 +116,7 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 │       ├── exec.ts                 # only process-execution path (tinyexec, args array, ExecError)
 │       ├── filesystem.ts           # only file I/O path (read/write/mkdir/chmod/rm/JSONC)
 │       └── validation.ts           # name, GitHub URL, framework, holder, Node version validation
-├── tests/                          # 24 Vitest suites (offline plus opt-in E2E)
+├── tests/                          # 25 Vitest suites (offline plus opt-in E2E)
 ├── docs/
 │   ├── PROJECT_SPEC.md             # this document
 │   └── RELEASING.md                # authoritative release policy
@@ -175,11 +175,9 @@ import { run } from "./cli/run.js";
 
 ### 4.3 `src/cli/output.ts`
 
-Clack wrappers with `picocolors` highlights (`pc.cyan` for info, `pc.red` for errors, `pc.yellow` for warnings, `pc.bold` for summary labels, `pc.green` for the farewell):
+Clack wrappers with `picocolors` highlights (`pc.cyan` for info, `pc.yellow` for warnings, `pc.bold` for summary labels, `pc.green` for the farewell):
 
-- `showIntro()`: `intro("Raulmoracode Create")`.
 - `showInfo(message)`: `log.info(message)`.
-- `showError(message)`: `log.error(message)`.
 - `showWarning(message)`: `log.warn(message)`.
 - `showSummary({ projectName, githubUrl, frameworkLabel, licenseLabel, holder, extras })`:
   - `log.success("Project created successfully.")`
@@ -198,18 +196,18 @@ Clack wrappers with `picocolors` highlights (`pc.cyan` for info, `pc.red` for er
 Exports:
 
 - `REMOTE_CONFLICT_MESSAGE`: `"The remote repository already contains changes that do not exist locally."`, blank line, `"No destructive push will be performed."`, `"Review the repository and run the process again."`
-- `PreflightError extends Error`: user-facing preflight errors.
+- `PreflightError extends Error`: user-facing preflight errors with `name = "PreflightError"`; accepts `ErrorOptions` so wrapped failures keep their `cause`.
 - `shouldRemoveProjectDir(failedStep: string | null): boolean`: `false` for `null` and `"Pushing to GitHub"`, `true` for every other task title.
 - `RunOptions { verbose?: boolean; cli?: CliArgs }`.
 - `run(options?)`: full flow described in §11.
 
 Internal helpers:
 
-- `requireCommand(command, instructions, verbose)`: runs `<command> --version`; missing binary (`ExecError.spawnError`) produces an English `PreflightError` with install instructions; other failure produces a generic `PreflightError`.
+- `requireCommand(command, instructions, verbose)`: runs `<command> --version`; missing binary (`ExecError.spawnError`) produces an English `PreflightError` with install instructions; other failure produces a generic `PreflightError`; both preserve the underlying `ExecError` as `cause`.
 - `requireGitIdentity(verbose)`: requires non-empty `git config --get user.name` and `user.email`; otherwise `PreflightError` with the exact config commands.
 - `preflightChecks(verbose)`: Node `>=24` → pnpm available (`pnpm --version`, no major gate) → git available → Git identity.
 - `checkDestination(projectName)`: `<cwd>/<name>`; existing empty dir is removed with `removeEmptyDir` and marked reused; existing non-empty dir throws `PreflightError` and never deletes anything.
-- `checkRemoteAccess(githubUrl, verbose)`: `git ls-remote <url>`; failure throws `PreflightError` explaining URL/network/credentials.
+- `checkRemoteAccess(githubUrl, verbose)`: `git ls-remote <url>`; failure throws `PreflightError` explaining URL/network/credentials and preserves the underlying error as `cause`.
 
 ### 4.5 `src/cli/options.ts`
 
@@ -300,7 +298,7 @@ All use `@clack/prompts` and run through `ensureNotCancelled` (`prompts/cancel.t
 | `configure-changelog.ts` | `configureChangelog(projectDir)` writes `CHANGELOG.md` via `changelogMd()` |
 | `configure-ci.ts` | `configureCi(projectDir)` writes `.github/workflows/ci.yml` via `ciWorkflowYaml()` |
 | `configure-docs.ts` | `DocsOptions { projectName, githubUrl, frameworkLabel, baseDocs? }` (defaults to `DEFAULT_BASE_DOCS`); `configureDocs(projectDir, options)` always writes `AGENTS.md` (`agentsNotice()`) and `README.md` (`readmeMd(options)`), and writes `SECURITY.md` (`securityMd()`), `CODE_OF_CONDUCT.md` (`codeOfConductMd()`), `CONTRIBUTING.md` (`contributingMd()`) and `ARCHITECTURE.md` (`architectureMd()`) only when the matching `baseDocs` flag is true |
-| `configure-env.ts` | `ENV_EXAMPLE_PATH = ".env.example"`; `configureEnvExample(projectDir, frameworkId)` writes `envExample(frameworkId)`; `configureEditorconfig(projectDir)` writes `editorconfigContent()` (called by `run.ts` only when `baseDocs.editorconfig` is true); `requiredGitignoreEntries()` returns a copy of `REQUIRED_GITIGNORE_ENTRIES`; `augmentGitignore(projectDir)` reads the existing `.gitignore` (or empty), merges missing required entries via `mergeGitignoreEntries` keeping existing lines, and writes only when changed |
+| `configure-env.ts` | `ENV_EXAMPLE_PATH = ".env.example"`; `configureEnvExample(projectDir, frameworkId)` writes `envExample(frameworkId)`; `configureEditorconfig(projectDir)` writes `editorconfigContent()` (called by `run.ts` only when `baseDocs.editorconfig` is true); `requiredGitignoreEntries()` returns a copy of `REQUIRED_GITIGNORE_ENTRIES`; `augmentGitignore(projectDir)` reads the existing `.gitignore` via `readTextFileIfExists` (missing file → empty; other read errors propagate), merges missing required entries via `mergeGitignoreEntries` keeping existing lines, and writes only when changed |
 | `configure-git-hooks.ts` | `configureGitHooks(projectDir)` writes `.husky/pre-commit` (`huskyPreCommit()`), `.husky/commit-msg` (`huskyCommitMsg()`), marks both executable (`chmod 0o755`), and writes `commitlint.config.ts` (`commitlintConfig()`) |
 | `configure-open-editors.ts` | `VSCODE_MISSING_WARNING = 'The "code" command is not available. Open the project manually in VS Code.'`; `VSCODE_FAILED_WARNING = "Could not open VS Code automatically. Open the project manually in VS Code."`; `openInVsCode(projectDir, verbose)` executes `code` with `vscodeOpenArgs(projectDir)` (`["-n", projectDir]`) and returns `null` on success or a warning string (`spawnError` → missing warning, any other failure → generic warning); `opencodeWarning(projectDir, platform)` returns `Could not open OpenCode in a new terminal window. Run it manually: <manual command>`; `openInOpencode(projectDir, verbose, platform = process.platform)` tries every `terminalOpenCandidates(platform, projectDir)` in order, returning `null` on the first success and the warning when all fail (or when there are no candidates) |
 | `configure-opencode.ts` | `configureOpencode(projectDir)` writes `.opencode/opencode.json` via `opencodeConfigJson()` |
@@ -330,7 +328,6 @@ All use `@clack/prompts` and run through `ensureNotCancelled` (`prompts/cancel.t
   - removes dependencies/devDependencies whose names match `framework.removedDependencyPatterns()` from both sections;
   - preserves unknown fields and official generator version ranges; writes 2-space JSON with trailing `\n`.
 - `configureHuskyPrepare(projectDir)`: reads `package.json`, sets `scripts.prepare = "husky"`, writes 2-space JSON + `\n`. Called **after** `installDependencies` so the `husky` binary exists when pnpm later runs `prepare`.
-- `removeToolingConfig(projectDir, relativePaths)`: removes each path if present (helper).
 - `installDependencies(projectDir, framework, verbose, extras = NO_EXTRAS)`:
   1. `pnpm install --no-frozen-lockfile`
   2. if `runtimeDependencies(extras).length > 0`: `pnpm add clsx tailwind-merge` (empty add skipped)
@@ -348,7 +345,7 @@ All use `@clack/prompts` and run through `ensureNotCancelled` (`prompts/cancel.t
 | `changelog.ts` | `changelogMd()` | `# Changelog`, a template comment `<!-- Template generated by @raulmoracode/create. Document notable changes under Unreleased. -->`, and `## [Unreleased]` |
 | `ci.ts` | `CI_VALIDATE_JOB = "validate"`, `ciWorkflowYaml()` | Generated `.github/workflows/ci.yml`: name CI, on push + pull_request, `permissions: contents: read`, one `validate` job on ubuntu-latest with actions/checkout@v4, pnpm/action-setup@v4 version `12.6.0`, actions/setup-node@v4 node `24` + `cache: pnpm`, then runs in order: `pnpm install --frozen-lockfile`, `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm exec playwright install --with-deps chromium`, `pnpm e2e` |
 | `commitlint.ts` | `commitlintConfig()` | `export default { extends: ["@commitlint/config-conventional"] };` |
-| `components.ts` | `RAULMORACODE_REGISTRY_NAME = "@raulmoracode"`, `RAULMORACODE_REGISTRY_URL = "https://registry.raulmoracode.com/r/{name}.json"`, `RAULMORACODE_REGISTRY_CATALOG_URL = "https://registry.raulmoracode.com"`, `SHADCN_VERSION = "4.21.0"`, `REGISTRY_THEME_SPEC = "@raulmoracode/theme"`, `REGISTRY_PATH_ALIASES`, `withRegistryAliases(existing?)`, `REGISTRY_SCOPE_EXCLUDE = "@raulmoracode/*"`, `ComponentsJsonOptions`, `componentsJson(options)`, `utilsTs()` | Full shadcn 4.x config: `$schema: "https://ui.shadcn.com/schema.json"`, `style: "new-york"`, `rsc` from options, `tsx: true`, `tailwind: { css: options.tailwindCssPath, baseColor: "neutral", cssVariables: true }`, `aliases: { components: "@/components", ui: "@/components/ui", lib: "@/lib", hooks: "@/hooks", utils: "@/lib/utils" }`; adds `registries: { "@raulmoracode": RAULMORACODE_REGISTRY_URL }` only when `options.registry` is true. `withRegistryAliases` merges registry aliases (`@components/*` → `./src/components/*`, `@lib/*` → `./src/lib/*`, `@hooks/*` → `./src/hooks/*`) under existing entries (existing paths win). `utilsTs()` imports `clsx` (`ClassValue`) and `twMerge` and exports `cn(...inputs: ClassValue[])` |
+| `components.ts` | `RAULMORACODE_REGISTRY_NAME = "@raulmoracode"`, `RAULMORACODE_REGISTRY_URL = "https://registry.raulmoracode.com/r/{name}.json"`, `SHADCN_VERSION = "4.21.0"`, `REGISTRY_THEME_SPEC = "@raulmoracode/theme"`, `REGISTRY_PATH_ALIASES`, `withRegistryAliases(existing?)`, `REGISTRY_SCOPE_EXCLUDE = "@raulmoracode/*"`, `ComponentsJsonOptions`, `componentsJson(options)`, `utilsTs()` | Full shadcn 4.x config: `$schema: "https://ui.shadcn.com/schema.json"`, `style: "new-york"`, `rsc` from options, `tsx: true`, `tailwind: { css: options.tailwindCssPath, baseColor: "neutral", cssVariables: true }`, `aliases: { components: "@/components", ui: "@/components/ui", lib: "@/lib", hooks: "@/hooks", utils: "@/lib/utils" }`; adds `registries: { "@raulmoracode": RAULMORACODE_REGISTRY_URL }` only when `options.registry` is true. `withRegistryAliases` merges registry aliases (`@components/*` → `./src/components/*`, `@lib/*` → `./src/lib/*`, `@hooks/*` → `./src/hooks/*`) under existing entries (existing paths win). `utilsTs()` imports `clsx` (`ClassValue`) and `twMerge` and exports `cn(...inputs: ClassValue[])` |
 | `docs.ts` | `agentsNotice()`, `securityMd()`, `codeOfConductMd()`, `contributingMd()`, `architectureMd()`, `readmeMd(options)` | Minimal English templates, each ending in exactly one LF newline. `agentsNotice()`: `# AGENTS.md`, notice `This file is a template generated by @raulmoracode/create.`, instructions to replace it with project-specific instructions and that the skills catalog is configured in `.opencode/opencode.json`. `securityMd`/`codeOfConductMd`/`contributingMd`/`architectureMd`: short `Template: replace this placeholder content...` guides with headings only. `readmeMd({ projectName, githubUrl, frameworkLabel })`: `# <projectName>`; optional `[<githubUrl without https://>](<githubUrl>)` only when URL non-empty; stack line naming framework, TypeScript, Tailwind CSS, Biome, Vitest, Playwright, Husky + Commitlint; Requirements (Node.js 24+, pnpm); Getting started (`pnpm install`, `pnpm dev`); Scripts table (`pnpm dev`, `pnpm check`, `pnpm format`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm e2e`); note to run `pnpm exec playwright install` if the browser is missing locally |
 | `editorconfig.ts` | `editorconfigContent()` | `root = true`, `[*]` utf-8, LF, spaces 2, final newline, trim trailing whitespace |
 | `env-example.ts` | `envExample(frameworkId)` | Header comment with copy-to-`.env` instructions and no-commit warning; Vite section with `VITE_API_URL=`, `VITE_PUBLIC_KEY=` and a `VITE_*` browser exposure comment; Next section with `NEXT_PUBLIC_API_URL=`, `NEXT_PUBLIC_ANALYTICS_ID=`, `DATABASE_URL=` and a `NEXT_PUBLIC_*`/server explanation |
@@ -374,7 +371,7 @@ Pure argument builders are exported for unit tests; wrappers execute through `ut
 |---|---|
 | `init.ts` | `initArgs()` → `["init"]`; `branchArgs()` → `["branch", "-M", "main"]`; `initRepository(dir, verbose)` runs both |
 | `commit.ts` | `INITIAL_COMMIT_MESSAGE = "chore: initial project setup"`; `addArgs()` → `["add", "."]`; `commitArgs(message = INITIAL_COMMIT_MESSAGE)` → `["commit", "-m", message]`; `createCommit(projectDir, verbose)` runs both |
-| `remote.ts` | `remoteAddArgs(url)` → `["remote", "add", "origin", url]`; `remoteGetUrlArgs()` → `["remote", "get-url", "origin"]`; `lsRemoteArgs(url)` → `["ls-remote", url]`; `addRemote(projectDir, url, verbose)`; `remoteExists(projectDir, verbose)` returns boolean (never throws); `lsRemote(url, verbose)` returns stdout; `isRemoteEmpty(url, verbose)` returns `stdout.trim() === ""` |
+| `remote.ts` | `remoteAddArgs(url)` → `["remote", "add", "origin", url]`; `remoteGetUrlArgs()` → `["remote", "get-url", "origin"]`; `lsRemoteArgs(url)` → `["ls-remote", url]`; `addRemote(projectDir, url, verbose)`; `remoteExists(projectDir, verbose)` returns boolean (never throws); `lsRemote(url, verbose)` returns stdout |
 | `push.ts` | `pushArgs()` → `["push", "-u", "origin", "main"]` (never `--force`); `fetchArgs()` → `["fetch", "origin"]`; `revParseArgs(ref)`; `mergeBaseIsAncestorArgs(ancestor, descendant)` → `["merge-base", "--is-ancestor", ancestor, descendant]`; `push(projectDir, verbose)`; `fetchRemote(projectDir, verbose)`; `resolveSha(projectDir, ref, verbose)` returns trimmed SHA or `null` on failure; `isAncestor(projectDir, ancestor, descendant, verbose)` returns boolean (false on failure); `remoteHasDivergentCommits(projectDir, verbose)` fetches `origin`, resolves `origin/main` and `HEAD` (false when either is missing), returns false when equal, otherwise returns `!isAncestor(originMain, HEAD)` |
 
 There is no `github/` directory and no `gh` CLI usage anywhere in the CLI.
@@ -386,14 +383,14 @@ There is no `github/` directory and no `gh` CLI usage anywhere in the CLI.
 ### 10.1 `exec.ts` (the only `tinyexec` importer; no `node:child_process` imports)
 
 - `ExecOptions { cwd?, verbose?, env? }`, `ExecResult { code, stdout, stderr }`.
-- `ExecError extends Error`: fields `command`, `args`, `code`, `signal`, `stdout`, `stderr`, `spawnError`; message is `Command failed: <command args>\n<detail>` where detail is spawn error text, stderr, stdout or exit code.
+- `ExecError extends Error`: fields `command`, `args`, `code`, `signal`, `stdout`, `stderr`, `spawnError`; accepts `cause` and preserves the underlying error object for spawn failures; message is `Command failed: <command args>\n<detail>` where detail is spawn error text, stderr, stdout, signal termination or exit code.
 - `resolveCommand(command)` / internal `resolveExecutable`: on non-win32 returns the name unchanged; on win32 returns paths/known extensions unchanged, maps `cmd` → `cmd.exe`, `wt` → `wt.exe`, otherwise appends `.cmd`.
 - `formatCommand(command, args)`: joins for display.
-- `exec(command, args, options)`: resolves the executable and runs it through `tinyexec`'s `x(resolved, args, { throwOnError: false, nodePath: false, nodeOptions: { stdio: ["ignore", "pipe", "pipe"], cwd?, env? } })`; when `verbose`, attaches `data` listeners on `proc.process.stdout`/`stderr` to stream chunks to `process.stdout`/`process.stderr`; awaits the result and resolves `{ code: 0, stdout, stderr }` on exit code `0` with no signal; throws `ExecError` for non-zero exits (with `code`, `signal`, `stdout`, `stderr`) or spawn failures (with `spawnError`).
+- `exec(command, args, options)`: resolves the executable and runs it through `tinyexec`'s `x(resolved, args, { throwOnError: false, nodePath: false, nodeOptions: { stdio: ["ignore", "pipe", "pipe"], cwd?, env? } })`; when `verbose`, attaches `data` listeners on `proc.process.stdout`/`stderr` to stream chunks to `process.stdout`/`process.stderr`; awaits the result and resolves `{ code: 0, stdout, stderr }` on exit code `0` with no signal; throws `ExecError` for non-zero exits (with `code`, `signal`, `stdout`, `stderr`) or spawn failures (with `spawnError` and the original error as `cause`).
 
 ### 10.2 `filesystem.ts` (the only `node:fs` importer)
 
-Functions: `pathExists`, `isDirectory`, `isDirectoryEmpty`, `listDirEntries`, `ensureDir` (recursive), `writeTextFile` (creates parent dirs, writes UTF-8), `readTextFile`, `readJsonFile<T>`, `stripJsonComments` (string-aware removal of `//` and `/* */` comments), `parseJsonc<T>`, `removeIfExists` (`rm` recursive + force), `joinPath`, `resolvePath`, `removeEmptyDir` (`rmdir`, succeeds only when empty, returns boolean), `makeExecutable` (`chmod 0o755`).
+Functions: `pathExists`, `isDirectory`, `isDirectoryEmpty`, `listDirEntries`, `ensureDir` (recursive), `writeTextFile` (creates parent dirs, writes UTF-8), `readTextFile`, `readTextFileIfExists` (returns `null` only for `ENOENT` and rethrows other read errors), `readJsonFile<T>`, `stripJsonComments` (string-aware removal of `//` and `/* */` comments), `parseJsonc<T>`, `removeIfExists` (`rm` recursive + force), `joinPath`, `resolvePath`, `removeEmptyDir` (`rmdir`, succeeds only when empty, returns boolean), `makeExecutable` (`chmod 0o755`).
 
 ### 10.3 `validation.ts`
 
@@ -562,7 +559,7 @@ Quoting helpers are pure in `config/open-editors.ts`: POSIX single-quote escapin
 
 ---
 
-## 16. Tests (`tests/`, 24 files)
+## 16. Tests (`tests/`, 25 files)
 
 Run with `pnpm test` (`vitest run`, node environment, `tests/**/*.test.ts`). Plain `pnpm test` runs offline tests only; `tests/e2e.test.ts` is skipped unless `E2E_FRAMEWORK` is `vite` or `next`.
 E2E commands:
@@ -581,8 +578,9 @@ E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 | `docs.test.ts` | All documentation templates end with a single LF newline and contain no machine paths/tokens; `agentsNotice` is only the template notice; `readmeMd` stack/scripts/Playwright note and optional GitHub link; `configureDocs` writes all six files exactly and only the selected optional docs (always AGENTS/README) |
 | `e2e.test.ts` | Opt-in (`E2E_FRAMEWORK=vite` or `next`): full `run()` with mocked Clack and real `exec` except `git ls-remote` (empty) and `git remote add` (rewritten to local bare repo). URL (all base files) and no-URL (selected base files, omitted docs/editorconfig absent) scenarios; checks package scripts/ranges (official pins preserved, no `engines`/`packageManager`), author/license/LICENSE, docs, components/aliases, hooks executable, CI, workspace minimumReleaseAge/excludes/registry scope/`react@`, theme CSS/cleanup, starter and Next error pages, commit message, `.env.example`/`.opencode` tracked, `pnpm check`, `pnpm typecheck`, `vitest run`, `pnpm build`, Playwright test list, and pushed bare remote (or no remote when URL empty) |
 | `e2e-scheduled-workflow.test.ts` | `.github/workflows/e2e-scheduled.yml`: step order, weekly schedule + `workflow_dispatch` only (no push/PR), read-only permissions, `[vite, next]` matrix with `fail-fast: false`, Node 24 + pnpm cache, frozen install, E2E command with matrix `E2E_FRAMEWORK`, observe-only (no updates/pushes/secrets) |
-| `error-handling.test.ts` | Mocked `exec`: pnpm/git missing binary spawn errors, non-zero exit `ExecError` code/stderr; `remoteHasDivergentCommits` divergent/ancestor/no-branch/same cases; `PreflightError` message; invalid GitHub URLs rejected; `REMOTE_CONFLICT_MESSAGE` asks for review without destructive push |
-| `exec.test.ts` | Real `exec` through tinyexec: stdout, non-zero rejection, stderr, missing binary `spawnError`, `cwd`, args-array without interpolation; per-platform `resolveCommand`; `formatCommand` |
+| `error-handling.test.ts` | Mocked `exec`: pnpm/git missing binary spawn errors, non-zero exit `ExecError` code/stderr; `remoteHasDivergentCommits` divergent/ancestor/no-branch/same cases; `PreflightError` message, name and cause; invalid GitHub URLs rejected; `REMOTE_CONFLICT_MESSAGE` asks for review without destructive push |
+| `exec.test.ts` | Real `exec` through tinyexec: stdout, non-zero rejection, stderr, missing binary `spawnError` with cause, signal termination message, `cwd`, args-array without interpolation; per-platform `resolveCommand`; `formatCommand` |
+| `filesystem.test.ts` | `readTextFileIfExists`: returns `null` for missing files, returns contents for existing files and rethrows errors other than `ENOENT` |
 | `flow.test.ts` | Full `run()` with mocked Clack/`exec` (Node 24): task titles; both open confirmations resolved before any opening process, then VS Code and OpenCode commands run; local-only run has no remote/`ls-remote`/push and omits homepage/repository; package author/license/LICENSE and README without GitHub link; license `none` skips holder prompt, omits LICENSE/license/author and does not open when both answers are No; GitHub URL adds remote/push tasks, `ls-remote`, `remote add`, `push -u`, homepage/repository; missing/failed openings warn in English and the run succeeds; base-docs selection writes only selected optional files and always AGENTS/README; non-interactive `--yes` runs without prompts using flags/defaults, requires `--name`/`--holder`, allows `--license None`; `--no-open` skips open prompts; individual flags skip only their prompts |
 | `frameworks.test.ts` | Framework registry/labels; vite scaffold command (`create-vite@9.2.1`, `--template react-ts`) and next scaffold command (`create-next-app@16.3.6` flags); exact scripts per framework; removal patterns; components options; Tailwind dev deps; `configureTailwind`; `configureStarter` cleanup/starter files and Vite alias preservation |
 | `generators.test.ts` | Each `configure*` against temp dirs: Biome + tooling file removal, `formatProject` cwd, changelog, CI, env example, editorconfig, gitignore merge/idempotency, executable hooks + commitlint, OpenCode, testing, Playwright per framework, shadcn/components/aliases (incl. merging/preserving paths), theme command + cleanup + alias restore, workspace excludes/fallback, `patchPackageJson` (metadata, scripts, license, license none, preservation, removals), `configureHuskyPrepare`, dependency lists, `writeProjectLicense` per license/deletion, six docs files |

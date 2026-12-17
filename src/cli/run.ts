@@ -67,7 +67,12 @@ export const REMOTE_CONFLICT_MESSAGE = [
   "Review the repository and run the process again.",
 ].join("\n");
 
-export class PreflightError extends Error {}
+export class PreflightError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "PreflightError";
+  }
+}
 
 /**
  * Decides whether the generated directory must be removed after a failure.
@@ -93,17 +98,19 @@ async function requireCommand(
   command: string,
   instructions: string,
   verbose: boolean,
-): Promise<string> {
+): Promise<void> {
   try {
-    const result = await exec(command, ["--version"], { verbose });
-    return result.stdout;
+    await exec(command, ["--version"], { verbose });
   } catch (error) {
     if (error instanceof ExecError && error.spawnError) {
       throw new PreflightError(
         `${command} is not installed or not available in PATH.\n${instructions}`,
+        { cause: error },
       );
     }
-    throw new PreflightError(`Could not run "${command} --version".`);
+    throw new PreflightError(`Could not run "${command} --version".`, {
+      cause: error,
+    });
   }
 }
 
@@ -164,10 +171,11 @@ async function checkRemoteAccess(
 ): Promise<void> {
   try {
     await lsRemote(githubUrl, verbose);
-  } catch {
+  } catch (error) {
     throw new PreflightError(
       `Could not access repository ${githubUrl}.\n` +
         "Check the URL, your internet connection and your Git credentials (https or ssh).",
+      { cause: error },
     );
   }
 }

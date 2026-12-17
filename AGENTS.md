@@ -131,9 +131,11 @@ Rules:
   Husky activation (`pnpm exec husky`) is orchestrated from `cli/run.ts` after
   `git init`.
 - **All file I/O goes through `utils/filesystem.ts`**: it is the only module that
-  imports `node:fs`. `writeTextFile` creates parent directories, `makeExecutable`
-  does `chmod 0o755`, `parseJsonc` handles tsconfigs with comments, `removeEmptyDir`
-  only removes an empty directory, `removeIfExists` is recursive/forced.
+  imports `node:fs`. `writeTextFile` creates parent directories,
+  `readTextFileIfExists` treats only `ENOENT` as missing and rethrows other read
+  errors, `makeExecutable` does `chmod 0o755`, `parseJsonc` handles tsconfigs with
+  comments, `removeEmptyDir` only removes an empty directory, `removeIfExists` is
+  recursive/forced.
 - **All external processes go through `utils/exec.ts`**: it is the only module
   that imports `tinyexec`; no module imports `node:child_process` directly.
   Always pass an **args array**, never string interpolation. `exec` wraps
@@ -262,8 +264,8 @@ exit `130`.
 `-V`/`--version`, `--yes`/`-y`, `--no-open`, `--framework`, `--name`, `--github`,
 `--extras`, `--base-docs`, `--license` and `--holder`; positional and unknown
 arguments ignored). `src/cli/output.ts`
-provides the Clack output helpers (`showIntro`, `showInfo`, `showError`,
-`showWarning`, `showSummary`, `showFarewell`) with `picocolors` highlights. `run.ts` imports Clack
+provides the Clack output helpers (`showInfo`, `showWarning`, `showSummary`,
+`showFarewell`) with `picocolors` highlights. `run.ts` imports Clack
 `intro`/`log`/`tasks` directly (allowed: it is in `cli/`) and uses the helpers
 for summary/warnings/farewell/info.
 
@@ -512,9 +514,10 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
 | `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: framework options/English message/reject unknown; project name trim/validation; GitHub URL empty accepted and normalized/validated; six license choices with MIT default/reject unknown; holder prompt no default, placeholder `Your name`, blank rejected; extras options with nothing preselected and cascade notes; base-docs multiselect with all preselected, partial selection and none; both open confirmations with Yes default and English messages |
 | `flow.test.ts` | full `run()` with mocked Clack/`exec`: task titles; both confirmations collected before any opening process then VS Code + OpenCode opened; local-only run has no remote/`ls-remote`/push and no homepage/repository; license `none` skips holder prompt and omits `LICENSE`/`license`/`author`; GitHub URL adds remote/push tasks and `homepage`/`repository`; opening failures warn in English and the run still succeeds; base-docs selection writes only selected optional files and always AGENTS/README; non-interactive `--yes` runs without prompts using flags/defaults, requires `--name`/`--holder`, allows `--license None`; `--no-open` skips open prompts; individual flags skip only their prompts |
 | `recovery.test.ts` | `shouldRemoveProjectDir` decision table (all non-push tasks true, push false, null false); `run()` integration: mid-task failure removes the generated dir and exits 1; pre-task failure restores a reused empty dir and exits 1 |
-| `error-handling.test.ts` | mocked `exec`: spawn errors for pnpm/git produce `ExecError`, non-zero exit carries code/stderr; `remoteHasDivergentCommits` for divergent/ancestor/missing remote/same commit cases; `PreflightError` message; invalid GitHub URL rejected before execution; `REMOTE_CONFLICT_MESSAGE` asks to review without destructive push |
+| `error-handling.test.ts` | mocked `exec`: spawn errors for pnpm/git produce `ExecError`, non-zero exit carries code/stderr; `remoteHasDivergentCommits` for divergent/ancestor/missing remote/same commit cases; `PreflightError` message, name and cause; invalid GitHub URL rejected before execution; `REMOTE_CONFLICT_MESSAGE` asks to review without destructive push |
 | `git.test.ts` | git arg builders (`init`, `branch -M main`, `remote add origin`, `add .`, `commit -m`, `push -u origin main` without force); real Git integration in temp dirs: init on `main`, remote add, initial commit message, push to a bare repo |
-| `exec.test.ts` | real `exec` through tinyexec: stdout capture, non-zero rejection, stderr, missing binary `spawnError`, `cwd`, args-array passing without interpolation; `resolveCommand` per platform; `formatCommand` |
+| `exec.test.ts` | real `exec` through tinyexec: stdout capture, non-zero rejection, stderr, missing binary `spawnError` with cause, signal termination message, `cwd`, args-array passing without interpolation; `resolveCommand` per platform; `formatCommand` |
+| `filesystem.test.ts` | `readTextFileIfExists`: returns `null` for missing files, returns contents for existing files and rethrows errors other than `ENOENT` |
 | `layer-invariants.test.ts` | static import scan over all `src/`: Clack only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`, `tinyexec` only in `utils/exec.ts` (and no direct `node:child_process` import), `config/` no I/O and never imports filesystem/exec, `git/` never imports Husky/Commitlint config |
 | `license.test.ts` | exact license choices and `isLicenseChoice`; `licenseField` (null for `none`); `licenseDisplayName` (`UNLICENSED` → Proprietary, `none` → None); `licenseFileContent` null for `none`, distinct texts with family markers, holder/year copyright, LF single trailing newline, GPL warranty sections and header fill |
 | `open-editors.test.ts` | pure helpers: VS Code args, POSIX shell quoting, AppleScript escaping, manual OpenCode command per platform; terminal candidates (macOS `osascript`, ordered Linux, Windows `wt`/`cmd`, unsupported `[]`); `openInVsCode` success/missing/generic warnings; `openInOpencode` success, fallback after failure, all-fail warning, unsupported-platform warning, verbose propagation |

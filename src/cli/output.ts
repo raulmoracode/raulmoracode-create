@@ -1,16 +1,8 @@
-import { intro, log, outro } from "@clack/prompts";
+import { log, outro } from "@clack/prompts";
 import pc from "picocolors";
-
-export function showIntro(): void {
-  intro("Raulmoracode Create");
-}
 
 export function showInfo(message: string): void {
   log.info(pc.cyan(message));
-}
-
-export function showError(message: string): void {
-  log.error(pc.red(message));
 }
 
 export function showWarning(message: string): void {

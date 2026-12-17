@@ -4,7 +4,11 @@ import {
   mergeGitignoreEntries,
   REQUIRED_GITIGNORE_ENTRIES,
 } from "../config/gitignore.js";
-import { joinPath, readTextFile, writeTextFile } from "../utils/filesystem.js";
+import {
+  joinPath,
+  readTextFileIfExists,
+  writeTextFile,
+} from "../utils/filesystem.js";
 import type { Framework } from "../utils/validation.js";
 
 export const ENV_EXAMPLE_PATH = ".env.example";
@@ -32,12 +36,7 @@ export function requiredGitignoreEntries(): string[] {
 
 export async function augmentGitignore(projectDir: string): Promise<void> {
   const gitignorePath = joinPath(projectDir, ".gitignore");
-  let content = "";
-  try {
-    content = await readTextFile(gitignorePath);
-  } catch {
-    content = "";
-  }
+  const content = (await readTextFileIfExists(gitignorePath)) ?? "";
   const merged = mergeGitignoreEntries(content) ?? content;
   if (merged === content) {
     return;
