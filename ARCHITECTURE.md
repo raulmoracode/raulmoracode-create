@@ -13,10 +13,10 @@
 
 ```text
 src/
-├── index.ts            # entry point: shebang, argument parsing, help/version, run({ verbose })
-├── cli/                # orchestration and Clack output: args.ts, output.ts, run.ts
+├── index.ts            # entry point: shebang, argument parsing, help/version, run({ verbose, cli })
+├── cli/                # orchestration and Clack output: args.ts, options.ts, output.ts, run.ts
 ├── prompts/            # every user interaction (Clack): framework, project, github, extras,
-│                       # license, open, cancel
+│                       # base-docs, license, open, cancel
 ├── frameworks/         # Vite vs Next differences behind the ProjectFramework interface
 │                       # (types.ts, index.ts, vite.ts, next.ts)
 ├── generators/         # side-effecting steps that configure the generated project
@@ -52,7 +52,7 @@ src/
    - Optional `Configuring remote` only when a GitHub URL was provided.
    - `Creating initial commit`: `chore: initial project setup`.
    - Optional `Pushing to GitHub` only when a GitHub URL was provided.
-5. **Summary** and two confirmations (VS Code and OpenCode). Only after both answers are collected does the CLI attempt to open a new VS Code window (`code -n`) and/or a new terminal window running `opencode` (best-effort; failures warn and do not fail the run).
+5. **Summary** and, unless `--no-open` or `--yes`, two confirmations (VS Code and OpenCode). Only after both answers are collected does the CLI attempt to open a new VS Code window (`code -n`) and/or a new terminal window running `opencode` (best-effort; failures warn and do not fail the run).
 
 Any failure removes the generated directory only when everything in it was created by this run; a push failure keeps the completed local project and prints the manual retry command.
 
@@ -76,7 +76,7 @@ The red lines between what the CLI owns and what the user owns are deliberate:
 ## Testing
 
 - Unit tests (`pnpm test`) cover pure templates, generators against temporary directories, frameworks, prompts, validation, argument parsing, Git helpers, layer invariants and CLI workflows with mocked `exec`/Clack.
-- Opt-in end-to-end tests (`E2E_FRAMEWORK=vite|next pnpm test --run tests/e2e.test.ts`) scaffold real projects with mocked prompts and real external commands, and verify both a GitHub URL scenario and a local-only scenario.
+- Opt-in end-to-end tests (`E2E_FRAMEWORK=vite|next pnpm test --run tests/e2e.test.ts`) scaffold real projects with mocked prompts and real external commands, and verify a GitHub URL scenario with all base files and a local-only scenario with selected base files.
 - CI runs `validate` (check, lint, typecheck, test, build), `e2e-vite` and `e2e-next` on pushes to `main` and pull requests; a scheduled workflow observes external breakage weekly.
 
 ## Releases

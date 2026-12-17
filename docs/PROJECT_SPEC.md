@@ -16,10 +16,10 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 | Publish registry | `https://registry.npmjs.org/` (npmjs) |
 | Global install | `npm install -g @raulmoracode/create` |
 | License | MIT (`LICENSE`) |
-| Command scope | Creation-only interactive scaffolder |
+| Command scope | Creation-only scaffolder (interactive or flag-driven) |
 | User-facing language | English permanently (CLI messages, prompts, help, generated docs) |
 
-`package.json` exposes **exactly** `{ "bin": { "raulmoracode-create": "./dist/index.js" } }`. The CLI has no subcommands; positional arguments and unknown flags are ignored (`parseArgs` only recognizes `--help`/`-h`, `--version`/`-V` and `--verbose`).
+`package.json` exposes **exactly** `{ "bin": { "raulmoracode-create": "./dist/index.js" } }`. The CLI has no subcommands; positional arguments and unknown flags are ignored (`parseArgs` recognizes `--help`/`-h`, `--version`/`-V`, `--verbose`, `--yes`/`-y`, `--no-open`, `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license` and `--holder`).
 
 ---
 
@@ -113,10 +113,10 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 │   │   ├── testing.ts              # Vitest config and smoke test templates
 │   │   └── workspace.ts            # pnpm workspace render/merge + locked package collector
 │   └── utils/
-│       ├── exec.ts                 # only process-execution path (spawn, args array, ExecError)
+│       ├── exec.ts                 # only process-execution path (tinyexec, args array, ExecError)
 │       ├── filesystem.ts           # only file I/O path (read/write/mkdir/chmod/rm/JSONC)
 │       └── validation.ts           # name, GitHub URL, framework, holder, Node version validation
-├── tests/                          # 22 Vitest suites (offline plus opt-in E2E)
+├── tests/                          # 24 Vitest suites (offline plus opt-in E2E)
 ├── docs/
 │   ├── PROJECT_SPEC.md             # this document
 │   └── RELEASING.md                # authoritative release policy
@@ -158,19 +158,19 @@ import { run } from "./cli/run.js";
 - Parses `process.argv.slice(2)`.
 - `--help` / `-h`: `printHelp()` and `process.exit(0)`.
 - `--version` / `-V`: prints `VERSION` and `process.exit(0)`.
-- Otherwise `run({ verbose: args.verbose }).catch(...)`, printing the error to stderr and exiting 1.
-- Works from any working directory. The shebang survives compilation with `tsc`.
+- Otherwise `run({ verbose: args.verbose, cli: args }).catch(...)`, printing the error to stderr and exiting 1.
+- Works from any working directory. The shebang survives bundling with `tsdown`.
 
 ### 4.2 `src/cli/args.ts`
 
 - `VERSION`: read at runtime from `package.json` using `createRequire(import.meta.url)`, trying `../../package.json` (source/tests: `src/cli` → repo root) then `../package.json` (bundled `dist/index.js` → package root). It is the single source of truth; source code must not hardcode a version string. Tests enforce agreement with `package.json`.
-- `CliArgs`: `{ help: boolean; version: boolean; verbose: boolean }`.
+- `CliArgs`: `{ help, version, verbose, yes, noOpen }` plus optional string flags `framework`, `name`, `github`, `extras`, `baseDocs`, `license` and `holder`.
 - `parseArgs(argv)`: uses `mri` with boolean flags `help`, `version`, `verbose`, `yes`, `y`, `open` (so `--no-open` sets `open: false` → `noOpen: true`), string flags `framework`, `name`, `github`, `extras`, `base-docs`, `license`, `holder`, and aliases `h` → `help`, `V` → `version`, `y` → `yes`; recognizes `--help`/`-h`, `--version`/`-V`, `--verbose`, `--yes`/`-y`, `--no-open` and the agent flags; ignores unknown flags and any positional arguments (`-v` is not an alias). Returns `{ help, version, verbose, yes, noOpen }` plus defined optional string flags (`framework`, `name`, `github`, `extras`, `baseDocs`, `license`, `holder`).
 - `helpText()`: English creation-only help (section headings highlighted with `picocolors` when color is supported):
   - `raulmoracode-create v<VERSION> — scaffolds React + Vite / Next.js projects.`
   - `Usage: raulmoracode-create [options]`
-  - Options: `--verbose`, `-h, --help`, `-V, --version`
-  - Examples: `raulmoracode-create`, `raulmoracode-create --verbose`
+  - Options: `--verbose`, `--yes`/`-y`, `--no-open`, `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder`, `-h, --help`, `-V, --version`
+  - Examples: `raulmoracode-create`, `raulmoracode-create --verbose`, `raulmoracode-create --yes --name my-app --framework next --license MIT --holder "Jane Doe" --no-open`, `raulmoracode-create --name my-app --extras shadcn,registry --base-docs contributing,security`
 - `printHelp()`: writes `helpText()` to stdout.
 
 ### 4.3 `src/cli/output.ts`
@@ -200,8 +200,8 @@ Exports:
 - `REMOTE_CONFLICT_MESSAGE`: `"The remote repository already contains changes that do not exist locally."`, blank line, `"No destructive push will be performed."`, `"Review the repository and run the process again."`
 - `PreflightError extends Error`: user-facing preflight errors.
 - `shouldRemoveProjectDir(failedStep: string | null): boolean`: `false` for `null` and `"Pushing to GitHub"`, `true` for every other task title.
-- `RunOptions { verbose?: boolean }`.
-- `run(options?)`: full flow described in §10.
+- `RunOptions { verbose?: boolean; cli?: CliArgs }`.
+- `run(options?)`: full flow described in §11.
 
 Internal helpers:
 
@@ -408,10 +408,10 @@ Functions: `pathExists`, `isDirectory`, `isDirectoryEmpty`, `listDirEntries`, `e
 
 ## 11. Full execution sequence
 
-1. `raulmoracode-create [options]` → `parseArgs`; `--help`/`--version` print and exit 0; otherwise `run({ verbose })`.
+1. `raulmoracode-create [options]` → `parseArgs`; `--help`/`--version` print and exit 0; otherwise `run({ verbose, cli: args })`.
 2. `intro("Raulmoracode Create")`.
-3. Preflight: Node `>=24` → `pnpm --version` (existence only, no major gate) → `git --version` → `git config --get user.name` + `git config --get user.email`.
-4. Prompts in order: framework → project name → optional GitHub URL → extras multiselect (cascade notes logged via `showInfo`) → base files multiselect (all preselected) → license → license holder (skipped when `None`). Any supplied flag skips its prompt; `--yes` skips all prompts using defaults and requires `--name` and (unless `None`) `--holder`. `parseFlagInputs` runs before preflights so invalid flags fail fast.
+3. Validate flags with `parseFlagInputs` (invalid values fail fast in English), then preflight: Node `>=24` → `pnpm --version` (existence only, no major gate) → `git --version` → `git config --get user.name` + `git config --get user.email`.
+4. Prompts in order: framework → project name → optional GitHub URL → extras multiselect (cascade notes logged via `showInfo`) → base files multiselect (all preselected) → license → license holder (skipped when `None`). Any supplied flag skips its prompt; `--yes` skips all prompts using defaults and requires `--name` and (unless `None`) `--holder`.
 5. Destination check: `<cwd>/<name>`; existing non-empty dir aborts; existing empty dir is removed and later restored on pre-task failure.
 6. If a GitHub URL was provided: `git ls-remote <url>` access check.
 7. `getFramework(frameworkId)`; Clack `tasks([...])`:
@@ -432,7 +432,7 @@ Functions: `pathExists`, `isDirectory`, `isDirectoryEmpty`, `listDirEntries`, `e
 
 ## 12. Generated project reference
 
-### 12.1 Always generated (fixed baseline)
+### 12.1 Fixed baseline and selectable base files
 
 - Official scaffold from `create-vite@9.2.1 --template react-ts` or `create-next-app@16.3.6` with the flags in §6. The official generator's dependency pins and structure are preserved.
 - `package.json` patched by `patchPackageJson`:
@@ -562,7 +562,7 @@ Quoting helpers are pure in `config/open-editors.ts`: POSIX single-quote escapin
 
 ---
 
-## 16. Tests (`tests/`, 22 files)
+## 16. Tests (`tests/`, 24 files)
 
 Run with `pnpm test` (`vitest run`, node environment, `tests/**/*.test.ts`). Plain `pnpm test` runs offline tests only; `tests/e2e.test.ts` is skipped unless `E2E_FRAMEWORK` is `vite` or `next`.
 E2E commands:
@@ -574,7 +574,8 @@ E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 
 | File | What it covers |
 |---|---|
-| `args.test.ts` | `parseArgs` defaults, each flag, combined flags, unknown flags and positional arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents creation and its options only; `printHelp` writes to stdout |
+| `args.test.ts` | `parseArgs` defaults, each flag, combined flags, agent flags (`--yes`/`-y`, `--no-open`, `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder`), unknown flags and positional arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents creation, interactive and agent options; `printHelp` writes to stdout |
+| `options.test.ts` | Pure agent flag parsers: framework, project name, optional GitHub URL, extras (none/empty/cascade/unknown), base docs (ids/file aliases/none/unknown), license aliases/invalid, holder trim/blank, `parseFlagInputs` mapping and `--yes` requirements (`--name`, `--holder` unless license `None`) |
 | `ci-workflow.test.ts` | `.github/workflows/ci.yml` step order across jobs (including `typecheck`); triggers on `main` pushes and pull requests; read-only permissions; Node 24 + pnpm cache; frozen-lockfile install; separate `e2e-next` / `e2e-vite` jobs with `E2E_FRAMEWORK`; no `--force`/history rewriting |
 | `config.test.ts` | Pure templates: `biomeConfig` (JSON validity, ignores, organizeImports, Tailwind CSS overrides), Tailwind CSS/Vite/PostCSS, `vitestConfig` + `smokeTest`, Playwright per-framework port/config + spec, components/registry/aliases/`cn()`, hooks + commitlint, env example per framework, editorconfig, OpenCode config, changelog, Next error pages, CI workflow, `.gitignore` merge/idempotency, extras cascade + labels, base-docs options/defaults/selected files, workspace YAML merge + `collectLockedPackages` |
 | `docs.test.ts` | All documentation templates end with a single LF newline and contain no machine paths/tokens; `agentsNotice` is only the template notice; `readmeMd` stack/scripts/Playwright note and optional GitHub link; `configureDocs` writes all six files exactly and only the selected optional docs (always AGENTS/README) |
@@ -604,7 +605,7 @@ Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override exe
 
 ## 17. Repository workflows and releases
 
-- **`.github/workflows/ci.yml`** — on `main` pushes and pull requests, permissions `contents: read`: `validate` job (checkout, pnpm 12, Node 24 + pnpm cache, `pnpm install --frozen-lockfile`, `pnpm check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`) plus `e2e-vite` and `e2e-next` jobs running `pnpm test --run tests/e2e.test.ts` with `E2E_FRAMEWORK`.
+- **`.github/workflows/ci.yml`** — on `main` pushes and pull requests, permissions `contents: read`: `validate` job (checkout, pnpm via packageManager 12.6.0, Node 24 + pnpm cache, `pnpm install --frozen-lockfile`, `pnpm check`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`) plus `e2e-vite` and `e2e-next` jobs running `pnpm test --run tests/e2e.test.ts` with `E2E_FRAMEWORK`.
 - **`.github/workflows/e2e-scheduled.yml`** — Mondays 06:00 UTC (`cron: "0 6 * * 1"`) and `workflow_dispatch`, permissions `contents: read`, concurrency `e2e-scheduled`, one `e2e` job over `[vite, next]` with `fail-fast: false`, timeout 30, Node 24 + pnpm cache, frozen install, E2E command with matrix `E2E_FRAMEWORK`. Observe-only: no secrets, no pin/lockfile updates, no pushes.
 - **`.github/workflows/publish.yml`** — on pushed `v*` tags, permissions `contents: write` + `checks: read`, `GH_TOKEN` from `github.token`; step order:
   1. checkout (fetch-depth 0) + validate tag matches `^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$`, compute version/prerelease;
@@ -635,7 +636,7 @@ Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override exe
 - **Best-effort openings after both confirmations:** neither editor/terminal opens until both confirmations are answered; failures only warn and never fail creation.
 - **Safe destination handling:** never deletes non-empty user directories; empty directories are reused and restored on pre-task failure; incomplete projects created by this run are removed on failure; push failures keep the complete local project.
 - **AI-agent friendly:** non-interactive `--yes`/`-y` plus `--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder` and `--no-open` flags, validated by pure `cli/options.ts` before any write; the `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog, not in this repository or npm tarball. Modeled on Rattail's Agent Skills approach.
-- **Bundled build:** `tsdown` 0.23.10 (Rolldown 1.5.1) bundles `src/index.ts` into a single minified executable `dist/index.js` (`format: esm`, `platform: node`, `target: node24`, `outDir: dist`, `clean: true`, `dts: false`, `minify: true`, `fixedExtension: false`, `deps.onlyBundle: false`). `@clack/prompts`, `mri`, `picocolors` and `tinyexec` are devDependencies bundled into the output, so the published package has zero runtime dependencies. `tsdown` does not typecheck, so `pnpm typecheck` (`tsc --noEmit`) runs in CI and the publish workflow. Observed build: one 122.49 kB file (gzip 42.16 kB) in ~64 ms, shebang preserved and executable bit set.
+- **Bundled build:** `tsdown` 0.23.10 (Rolldown 1.5.1) bundles `src/index.ts` into a single minified executable `dist/index.js` (`format: esm`, `platform: node`, `target: node24`, `outDir: dist`, `clean: true`, `dts: false`, `minify: true`, `fixedExtension: false`, `deps.onlyBundle: false`). `@clack/prompts`, `mri`, `picocolors` and `tinyexec` are devDependencies bundled into the output, so the published package has zero runtime dependencies. `tsdown` does not typecheck, so `pnpm typecheck` (`tsc --noEmit`) runs in CI and the publish workflow. Observed build: one ~127 kB file (gzip ~43 kB), shebang preserved and executable bit set.
 - **Verified tool details:**
   - `create-vite@8.3.1` does not exist; `create-vite@9.2.1` is used (Vite 8 line) and its pins are preserved.
   - `create-next-app@16.3.6` runs without `--tailwind` because the scaffolder configures Tailwind; flags `--ts --app --src-dir --import-alias "@/*" --biome --use-pnpm --disable-git --yes`.
