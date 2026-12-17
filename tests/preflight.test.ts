@@ -28,7 +28,7 @@ vi.mock("@clack/prompts", () => ({
     selectState.calls += 1;
     return selectState.calls === 1 ? "vite" : "MIT";
   }),
-  multiselect: vi.fn(async () => ["tailwind"]),
+  multiselect: vi.fn(async () => []),
   text: vi.fn(),
   confirm: vi.fn(async () => false),
   cancel: vi.fn(),
@@ -37,10 +37,6 @@ vi.mock("@clack/prompts", () => ({
 
 import { log, text as promptText, select } from "@clack/prompts";
 import { run } from "../src/cli/run.js";
-import {
-  PNPM_VERSION,
-  REQUIRED_PNPM_MAJOR,
-} from "../src/generators/configure-project.js";
 import { ExecError } from "../src/utils/exec.js";
 
 const nodeMajor = Number(/^v?(\d+)/.exec(process.version)?.[1] ?? 0);
@@ -107,45 +103,60 @@ afterEach(async () => {
   await rm(workDir, { recursive: true, force: true });
 });
 
-describe("pnpm version preflight", () => {
-  it("derives the required major from PNPM_VERSION", () => {
-    expect(REQUIRED_PNPM_MAJOR).toBe(12);
-    expect(PNPM_VERSION.startsWith(`${REQUIRED_PNPM_MAJOR}.`)).toBe(true);
+describe("pnpm preflight", () => {
+  itNode24("accepts any pnpm version without a major gate", async () => {
+    mockPnpmVersion("13.0.0\n");
+    mockAnswers(
+      "pnpm-ok",
+      "https://github.com/raulmoracode/pnpm-ok",
+      "Raul Mora",
+    );
+
+    await run({ verbose: false });
+
+    expect(selectMock).toHaveBeenCalledTimes(2);
+    const commands = calledCommands();
+    expect(commands.slice(0, 4)).toEqual([
+      "pnpm --version",
+      "git --version",
+      "git config --get user.name",
+      "git config --get user.email",
+    ]);
+    expect(commands.filter((c) => c === "pnpm --version")).toHaveLength(1);
+    expect(String(errorMock.mock.calls[0]?.[0])).toContain(
+      "No se pudo acceder al repositorio",
+    );
+    expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  itNode24(
-    "aborts with an actionable error when pnpm is another major",
-    async () => {
-      mockPnpmVersion("13.0.0\n");
-
-      await run({ verbose: false });
-
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(errorMock).toHaveBeenCalledWith(
-        "Se requiere pnpm 12. Versión actual: 13.0.0.\n" +
-          `Instala pnpm ${PNPM_VERSION}: corepack enable && corepack prepare pnpm@${PNPM_VERSION} --activate  (o: npm install -g pnpm@${PNPM_VERSION})`,
-      );
-      expect(calledCommands()).toEqual(["pnpm --version"]);
-      expect(selectMock).not.toHaveBeenCalled();
-    },
-  );
-
-  itNode24("aborts when pnpm prints an unparsable version", async () => {
-    mockPnpmVersion("not-a-version\n");
+  itNode24("aborts with an actionable error when pnpm is missing", async () => {
+    execMock.mockImplementation(async (command: string, args: string[]) => {
+      if (command === "pnpm" && args[0] === "--version") {
+        throw new ExecError({
+          command,
+          args,
+          code: null,
+          signal: null,
+          stdout: "",
+          stderr: "",
+          spawnError: "spawn pnpm ENOENT",
+        });
+      }
+      return { code: 0, stdout: "", stderr: "" };
+    });
 
     await run({ verbose: false });
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     const message = String(errorMock.mock.calls[0]?.[0]);
-    expect(message).toContain(
-      'No se pudo interpretar la versión de pnpm: "not-a-version".',
-    );
-    expect(message).toContain(`corepack prepare pnpm@${PNPM_VERSION}`);
+    expect(message).toContain("pnpm no está instalado");
+    expect(message).toContain("https://pnpm.io/installation");
+    expect(calledCommands()).toEqual(["pnpm --version"]);
     expect(selectMock).not.toHaveBeenCalled();
   });
 
   itNode24(
-    "proceeds past the preflight with pnpm 12.x without spawning it twice",
+    "proceeds past the preflight with a valid pnpm without spawning it twice",
     async () => {
       mockPnpmVersion("12.6.0\n");
       mockAnswers(
@@ -165,10 +176,6 @@ describe("pnpm version preflight", () => {
         "git config --get user.email",
       ]);
       expect(commands.filter((c) => c === "pnpm --version")).toHaveLength(1);
-      expect(String(errorMock.mock.calls[0]?.[0])).toContain(
-        "No se pudo acceder al repositorio",
-      );
-      expect(exitSpy).toHaveBeenCalledWith(1);
     },
   );
 });

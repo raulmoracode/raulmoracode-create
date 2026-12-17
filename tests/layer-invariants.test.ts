@@ -209,7 +209,7 @@ describe("layer invariants (AGENTS.md §3)", () => {
         CLACK,
       ]);
       expect(byPath("cli/run")?.internal).toContain(EXEC_MODULE);
-      expect(byPath("generators/configure-site")?.internal).toContain(
+      expect(byPath("generators/configure-docs")?.internal).toContain(
         FILESYSTEM_MODULE,
       );
     });

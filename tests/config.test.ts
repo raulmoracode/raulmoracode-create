@@ -1,38 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { agentsMd } from "../src/config/agents.js";
 import { biomeConfig } from "../src/config/biome.js";
-import { FAVICON_URL, SITE_TITLE } from "../src/config/branding.js";
 import { changelogMd } from "../src/config/changelog.js";
-import { ciWorkflowYaml } from "../src/config/ci.js";
+import { CI_VALIDATE_JOB, ciWorkflowYaml } from "../src/config/ci.js";
 import { commitlintConfig } from "../src/config/commitlint.js";
 import {
   componentsJson,
-  RAULMORACODE_REGISTRY_ADD_EXAMPLE,
-  RAULMORACODE_REGISTRY_CATALOG_URL,
   RAULMORACODE_REGISTRY_NAME,
   RAULMORACODE_REGISTRY_URL,
   REGISTRY_PATH_ALIASES,
   REGISTRY_SCOPE_EXCLUDE,
-  registryScopeExcludes,
-  SHADCN_VERSION,
   utilsTs,
   withRegistryAliases,
 } from "../src/config/components.js";
-import { dependabotYaml } from "../src/config/dependabot.js";
 import { editorconfigContent } from "../src/config/editorconfig.js";
 import { envExample } from "../src/config/env-example.js";
 import { nextErrorPage, nextNotFoundPage } from "../src/config/error-pages.js";
-import { mergeGitignoreEntries } from "../src/config/gitignore.js";
-import { huskyCommitMsg, huskyPreCommit } from "../src/config/husky.js";
 import {
-  isLicenseChoice,
-  LICENSE_HOLDER,
-  LICENSE_TYPE,
-  licenseField,
-  licenseFileContent,
-  licenseText,
-} from "../src/config/license.js";
-import { NODE_VERSION, nvmrcContent } from "../src/config/nvmrc.js";
+  EXTRA_OPTIONS,
+  NO_EXTRAS,
+  resolveExtrasSelection,
+  selectedExtraLabels,
+} from "../src/config/extras.js";
+import {
+  mergeGitignoreEntries,
+  REQUIRED_GITIGNORE_ENTRIES,
+} from "../src/config/gitignore.js";
+import { huskyCommitMsg, huskyPreCommit } from "../src/config/husky.js";
 import { opencodeConfigJson } from "../src/config/opencode.js";
 import {
   playwrightConfig,
@@ -40,1177 +33,665 @@ import {
   playwrightSmokeSpec,
 } from "../src/config/playwright.js";
 import {
+  nextPostcssConfig,
+  tailwindCss,
+  viteConfig,
+} from "../src/config/tailwind.js";
+import { smokeTest, vitestConfig } from "../src/config/testing.js";
+import {
   collectLockedPackages,
   mergePnpmWorkspaceYaml,
   PNPM_MINIMUM_RELEASE_AGE,
   pnpmWorkspaceYaml,
-} from "../src/config/pnpm-workspace.js";
-import { queryClientConfig } from "../src/config/query.js";
-import {
-  CREATE_REPO_URL,
-  type ReadmeOptions,
-  readmeMd,
-  SITE_URL,
-} from "../src/config/readme.js";
-import {
-  nextPostcssConfig,
-  tailwindCss,
-  viteBaseConfig,
-  viteTailwindConfig,
-} from "../src/config/tailwind.js";
-import {
-  FULL_TECH_SELECTION,
-  resolveTechSelection,
-  TECH_IDS,
-} from "../src/config/tech.js";
-import { smokeTest, vitestConfig } from "../src/config/testing.js";
-import { vscodeExtensions, vscodeSettings } from "../src/config/vscode.js";
+} from "../src/config/workspace.js";
 
-describe(".nvmrc", () => {
-  it("pins Node 24", () => {
-    expect(nvmrcContent()).toBe("24\n");
-    expect(NODE_VERSION).toBe("24");
-  });
-});
+function expectSingleTrailingNewline(value: string): void {
+  expect(value.endsWith("\n")).toBe(true);
+  expect(value.endsWith("\n\n")).toBe(false);
+}
 
-describe(".env.example", () => {
-  it("renders a Vite template with VITE_ placeholders and a trailing newline", () => {
-    const content = envExample("vite");
-    expect(content).toContain("VITE_API_URL=");
-    expect(content).toContain("VITE_PUBLIC_KEY=");
-    expect(content).toContain("import.meta.env");
-    expect(content).not.toContain("NEXT_PUBLIC_");
-    expect(content).not.toContain("DATABASE_URL=");
-    expect(content.endsWith("\n")).toBe(true);
-    expect(content).not.toContain("\r");
+describe("biomeConfig", () => {
+  it("is valid JSON ending with a single newline", () => {
+    const raw = biomeConfig();
+    expectSingleTrailingNewline(raw);
+    expect(() => JSON.parse(raw)).not.toThrow();
   });
 
-  it("renders a Next.js template with NEXT_PUBLIC_ and a server-only variable", () => {
-    const content = envExample("next");
-    expect(content).toContain("NEXT_PUBLIC_API_URL=");
-    expect(content).toContain("NEXT_PUBLIC_ANALYTICS_ID=");
-    expect(content).toContain("DATABASE_URL=");
-    expect(content).toContain("process.env");
-    expect(content).not.toContain("VITE_");
-    expect(content.endsWith("\n")).toBe(true);
-  });
-
-  it("tells the developer to copy the template to .env and never commit it", () => {
-    const content = envExample("vite");
-    expect(content).toContain("cp .env.example .env");
-    expect(content).toContain("Never commit `.env` files");
-  });
-
-  it("contains no tokens, credentials or machine-specific paths", () => {
-    for (const content of [envExample("vite"), envExample("next")]) {
-      expect(content).not.toMatch(/ghp_/);
-      expect(content).not.toMatch(/github_pat_/);
-      expect(content).not.toMatch(/_authToken/);
-      expect(content).not.toMatch(/\/Users\//);
-      expect(content).not.toMatch(/\/home\//);
-      expect(content).not.toMatch(/[A-Z]:\\/);
-    }
-  });
-});
-
-describe("biome.json", () => {
-  it("enables formatter, organize imports and linter with 2-space indentation", () => {
-    const parsed = JSON.parse(biomeConfig()) as Record<string, unknown>;
-    expect(parsed.$schema).toBe(
+  it("configures the formatter, assist organizeImports and ignores", () => {
+    const config = JSON.parse(biomeConfig()) as {
+      $schema: string;
+      files: { includes: string[] };
+      formatter: {
+        enabled: boolean;
+        indentStyle: string;
+        indentWidth: number;
+      };
+      assist: {
+        enabled: boolean;
+        actions: { source: { organizeImports: string } };
+      };
+      linter: {
+        enabled: boolean;
+      };
+    };
+    expect(config.$schema).toBe(
       "./node_modules/@biomejs/biome/configuration_schema.json",
     );
-    expect(parsed.files).toEqual({
-      includes: [
-        "**",
-        "!dist",
-        "!.next",
-        "!playwright-report",
-        "!test-results",
-      ],
-    });
-    expect(parsed.formatter).toEqual({
+    expect(config.files.includes).toEqual([
+      "**",
+      "!dist",
+      "!.next",
+      "!playwright-report",
+      "!test-results",
+    ]);
+    expect(config.formatter).toEqual({
       enabled: true,
       indentStyle: "space",
       indentWidth: 2,
     });
-    expect(parsed.assist).toEqual({
-      enabled: true,
-      actions: {
-        source: {
-          organizeImports: "on",
-        },
-      },
-    });
-    expect(parsed.linter).toEqual({
-      enabled: true,
-      rules: {
-        a11y: {
-          noSvgWithoutTitle: "off",
-          noAmbiguousAnchorText: "off",
-        },
-      },
-    });
-    expect(parsed.overrides).toEqual([
-      {
-        includes: ["src/index.css", "src/app/globals.css"],
-        formatter: { enabled: false },
-        linter: { enabled: false },
-        assist: { enabled: false },
-      },
-    ]);
-  });
-});
-
-describe(".editorconfig", () => {
-  it("declares the expected formatting rules", () => {
-    const content = editorconfigContent();
-    expect(content).toContain("root = true");
-    expect(content).toContain("charset = utf-8");
-    expect(content).toContain("end_of_line = lf");
-    expect(content).toContain("indent_style = space");
-    expect(content).toContain("indent_size = 2");
-    expect(content).toContain("insert_final_newline = true");
-    expect(content).toContain("trim_trailing_whitespace = true");
-  });
-});
-
-describe(".gitignore entries", () => {
-  it("appends the .opencode negations at the end and is idempotent", () => {
-    const merged = mergeGitignoreEntries("node_modules\n");
-    expect(merged).not.toBeNull();
-    const content = merged ?? "";
-    // Appended last, so git applies them after every exclusion above.
-    expect(content.split("\n").slice(-4)).toEqual([
-      "# Keep .opencode/ trackable (dotfolders must travel with the repo)",
-      "!.opencode/",
-      "!.opencode/opencode.json",
-      "",
-    ]);
-    // The merge only appends what is missing, so a second pass is a no-op.
-    expect(mergeGitignoreEntries(content)).toBeNull();
-  });
-});
-
-describe(".opencode/opencode.json", () => {
-  it("pins the exact bytes with a single trailing newline", () => {
-    expect(opencodeConfigJson()).toBe(
-      [
-        "{",
-        '  "$schema": "https://opencode.ai/config.json",',
-        '  "skills": ["https://raulmoracode.github.io/raulmoracode-skills/"]',
-        "}",
-        "",
-      ].join("\n"),
-    );
-    expect(opencodeConfigJson().endsWith("\n")).toBe(true);
-    expect(opencodeConfigJson()).not.toContain("\r");
+    expect(config.assist.enabled).toBe(true);
+    expect(config.assist.actions.source.organizeImports).toBe("on");
+    expect(config.linter.enabled).toBe(true);
   });
 
-  it("wires the skills catalog through the documented schema", () => {
-    const parsed = JSON.parse(opencodeConfigJson()) as {
-      $schema: string;
-      skills: string[];
+  it("disables formatting, linting and assist for Tailwind entry files", () => {
+    const config = JSON.parse(biomeConfig()) as {
+      overrides: Array<{
+        includes: string[];
+        formatter: { enabled: boolean };
+        linter: { enabled: boolean };
+        assist: { enabled: boolean };
+      }>;
     };
-    expect(parsed.$schema).toBe("https://opencode.ai/config.json");
-    expect(parsed.skills).toEqual([
-      "https://raulmoracode.github.io/raulmoracode-skills/",
+    expect(config.overrides).toHaveLength(1);
+    const override = config.overrides[0];
+    expect(override?.includes).toEqual([
+      "src/index.css",
+      "src/app/globals.css",
     ]);
-  });
-
-  it("contains no tokens, credentials or machine-specific paths", () => {
-    const content = opencodeConfigJson();
-    expect(content).not.toMatch(/ghp_/);
-    expect(content).not.toMatch(/github_pat_/);
-    expect(content).not.toMatch(/_authToken/);
-    expect(content).not.toMatch(/\/Users\//);
-    expect(content).not.toMatch(/\/home\//);
-    expect(content).not.toMatch(/[A-Z]:\\/);
+    expect(override?.formatter.enabled).toBe(false);
+    expect(override?.linter.enabled).toBe(false);
+    expect(override?.assist.enabled).toBe(false);
   });
 });
 
-describe("VS Code configuration", () => {
-  it("settings.json uses Biome as formatter for JS/TS/JSON", () => {
-    const parsed = JSON.parse(vscodeSettings()) as Record<string, unknown>;
-    expect(parsed["editor.defaultFormatter"]).toBe("biomejs.biome");
-    expect(parsed["editor.formatOnSave"]).toBe(true);
-    expect(parsed["[typescript]"]["editor.defaultFormatter"]).toBe(
-      "biomejs.biome",
+describe("tailwind templates", () => {
+  it("tailwindCss imports Tailwind and maps tokens in @theme inline", () => {
+    const css = tailwindCss();
+    expect(css.startsWith('@import "tailwindcss";\n')).toBe(true);
+    expect(css).toContain("@theme inline {");
+    expect(css).toContain("--color-background: var(--background);");
+    expect(css).toContain(
+      "--color-destructive-foreground: var(--destructive-foreground);",
     );
-    expect(parsed["js/ts.tsdk.path"]).toBe("node_modules/typescript/lib");
-    expect(parsed["typescript.tsdk"]).toBeUndefined();
+    expect(css).toContain("--radius-xl: calc(var(--radius) + 4px);");
+    expect(css.trimEnd().endsWith("}")).toBe(true);
+    expectSingleTrailingNewline(css);
   });
 
-  it("extensions.json recommends the Biome extension", () => {
-    const parsed = JSON.parse(vscodeExtensions()) as {
-      recommendations: string[];
-    };
-    expect(parsed.recommendations).toEqual(["biomejs.biome"]);
+  it("viteConfig wires react, tailwindcss and the @ alias without siteHead", () => {
+    const config = viteConfig();
+    expect(config).toContain('import react from "@vitejs/plugin-react";');
+    expect(config).toContain('import tailwindcss from "@tailwindcss/vite";');
+    expect(config).toContain("plugins: [react(), tailwindcss()],");
+    expect(config).toContain(
+      '"@": fileURLToPath(new URL("./src", import.meta.url)),',
+    );
+    expect(config).not.toContain("siteHead");
+    expect(config).not.toContain("src/config/site");
+    expectSingleTrailingNewline(config);
+  });
+
+  it("nextPostcssConfig registers the @tailwindcss/postcss plugin", () => {
+    const config = nextPostcssConfig();
+    expect(config).toContain('plugins: ["@tailwindcss/postcss"],');
+    expect(config).toContain("export default config;");
+    expectSingleTrailingNewline(config);
   });
 });
 
-describe("components.json (shadcn)", () => {
-  it("declares the @raulmoracode registry with a complete shadcn configuration", () => {
-    const parsed = JSON.parse(
-      componentsJson({ rsc: true, tailwindCssPath: "src/app/globals.css" }),
-    ) as {
-      registries: Record<string, string>;
+describe("testing templates", () => {
+  it("vitestConfig uses jsdom and the @ alias", () => {
+    const config = vitestConfig();
+    expect(config).toContain('import { defineConfig } from "vitest/config";');
+    expect(config).toContain('environment: "jsdom"');
+    expect(config).toContain(
+      '"@": fileURLToPath(new URL("./src", import.meta.url)),',
+    );
+    expectSingleTrailingNewline(config);
+  });
+
+  it("smokeTest renders with Testing Library", () => {
+    const spec = smokeTest();
+    expect(spec).toContain(
+      'import { render, screen } from "@testing-library/react";',
+    );
+    expect(spec).toContain('import { describe, expect, it } from "vitest";');
+    expect(spec).toContain("render(<h1>raulmoracode</h1>);");
+    expect(spec).toContain("screen.getByRole(");
+    expectSingleTrailingNewline(spec);
+  });
+});
+
+describe("playwright templates", () => {
+  it("uses the framework dev server port", () => {
+    expect(playwrightPort("vite")).toBe(5173);
+    expect(playwrightPort("next")).toBe(3000);
+  });
+
+  it("configures chromium against pnpm dev for vite", () => {
+    const config = playwrightConfig("vite");
+    expect(config).toContain("const port = 5173;");
+    expect(config).toContain('testDir: "./e2e",');
+    expect(config).toContain('testMatch: "**/*.e2e.ts",');
+    expect(config).toContain('name: "chromium",');
+    expect(config).toContain('use: { ...devices["Desktop Chrome"] },');
+    expect(config).toContain('command: "pnpm dev",');
+    const portExpr = ["$", "{port}"].join("");
+    expect(config).toContain(`url: \`http://localhost:${portExpr}\`,`);
+    expect(config).toContain(`baseURL: \`http://localhost:${portExpr}\`,`);
+    expectSingleTrailingNewline(config);
+  });
+
+  it("configures port 3000 for next", () => {
+    const config = playwrightConfig("next");
+    expect(config).toContain("const port = 3000;");
+    expect(config).toContain('testDir: "./e2e",');
+    expect(config).toContain('command: "pnpm dev",');
+  });
+
+  it("playwrightSmokeSpec imports @playwright/test", () => {
+    const spec = playwrightSmokeSpec();
+    expect(
+      spec.startsWith('import { expect, test } from "@playwright/test";'),
+    ).toBe(true);
+    expect(spec).toContain('await page.goto("/");');
+    expectSingleTrailingNewline(spec);
+  });
+});
+
+describe("shadcn and registry templates", () => {
+  it("componentsJson includes the registry when enabled", () => {
+    const raw = componentsJson({
+      rsc: true,
+      tailwindCssPath: "src/index.css",
+      registry: true,
+    });
+    expectSingleTrailingNewline(raw);
+    const config = JSON.parse(raw) as {
       $schema: string;
       style: string;
       rsc: boolean;
       tsx: boolean;
-      tailwind: { css: string; baseColor: string; cssVariables: boolean };
+      tailwind: {
+        css: string;
+        baseColor: string;
+        cssVariables: boolean;
+      };
       aliases: Record<string, string>;
+      registries?: Record<string, string>;
     };
-    expect(parsed.registries[RAULMORACODE_REGISTRY_NAME]).toBe(
-      RAULMORACODE_REGISTRY_URL,
-    );
-    expect(RAULMORACODE_REGISTRY_URL).toBe(
+    expect(config.$schema).toBe("https://ui.shadcn.com/schema.json");
+    expect(config.style).toBe("new-york");
+    expect(config.rsc).toBe(true);
+    expect(config.tsx).toBe(true);
+    expect(config.tailwind).toEqual({
+      css: "src/index.css",
+      baseColor: "neutral",
+      cssVariables: true,
+    });
+    expect(config.aliases).toEqual({
+      components: "@/components",
+      ui: "@/components/ui",
+      lib: "@/lib",
+      hooks: "@/hooks",
+      utils: "@/lib/utils",
+    });
+    expect(config.registries?.[RAULMORACODE_REGISTRY_NAME]).toBe(
       "https://registry.raulmoracode.com/r/{name}.json",
     );
-    expect(parsed.$schema).toBe("https://ui.shadcn.com/schema.json");
-    expect(parsed.style).toBe("new-york");
-    expect(parsed.rsc).toBe(true);
-    expect(parsed.tsx).toBe(true);
-    expect(parsed.tailwind.css).toBe("src/app/globals.css");
-    expect(parsed.aliases.components).toBe("@/components");
-    expect(parsed.aliases.utils).toBe("@/lib/utils");
+    expect(config.registries?.["@raulmoracode"]).toBe(
+      RAULMORACODE_REGISTRY_URL,
+    );
   });
 
-  it("provides the cn() helper required by shadcn components", () => {
-    const content = utilsTs();
-    expect(content).toContain('from "clsx"');
-    expect(content).toContain('from "tailwind-merge"');
-    expect(content).toContain("export function cn(");
+  it("componentsJson omits registries when disabled", () => {
+    const config = JSON.parse(
+      componentsJson({
+        rsc: false,
+        tailwindCssPath: "src/app/globals.css",
+        registry: false,
+      }),
+    ) as Record<string, unknown>;
+    expect(config.rsc).toBe(false);
+    expect(config.tailwind).toEqual({
+      css: "src/app/globals.css",
+      baseColor: "neutral",
+      cssVariables: true,
+    });
+    expect("registries" in config).toBe(false);
   });
 
-  it("exposes the registry path aliases required by registry file targets", () => {
+  it("REGISTRY_SCOPE_EXCLUDE matches the registry scope", () => {
+    expect(REGISTRY_SCOPE_EXCLUDE).toBe("@raulmoracode/*");
+  });
+
+  it("withRegistryAliases adds registry aliases and preserves existing ones", () => {
+    const aliases = withRegistryAliases({
+      "@existing/*": ["./custom/*"],
+      "@components/*": ["./my-components/*"],
+    });
+    expect(aliases["@existing/*"]).toEqual(["./custom/*"]);
+    expect(aliases["@components/*"]).toEqual(["./my-components/*"]);
+    expect(aliases["@lib/*"]).toEqual(["./src/lib/*"]);
+    expect(aliases["@hooks/*"]).toEqual(["./src/hooks/*"]);
     expect(REGISTRY_PATH_ALIASES).toEqual({
       "@components/*": ["./src/components/*"],
       "@lib/*": ["./src/lib/*"],
       "@hooks/*": ["./src/hooks/*"],
     });
-  });
-
-  it("merges registry aliases without overwriting existing paths", () => {
     expect(withRegistryAliases()).toEqual(REGISTRY_PATH_ALIASES);
-    expect(
-      withRegistryAliases({
-        "@/*": ["./src/*"],
-        "@lib/*": ["./custom/lib/*"],
-      }),
-    ).toEqual({
-      "@components/*": ["./src/components/*"],
-      "@lib/*": ["./custom/lib/*"],
-      "@hooks/*": ["./src/hooks/*"],
-      "@/*": ["./src/*"],
-    });
   });
 
-  it("documents the namespaced add command and the catalogue URL", () => {
-    expect(SHADCN_VERSION).toBe("4.21.0");
-    expect(RAULMORACODE_REGISTRY_ADD_EXAMPLE).toBe(
-      `pnpm dlx shadcn@${SHADCN_VERSION} add @raulmoracode/<component>`,
-    );
-    expect(RAULMORACODE_REGISTRY_CATALOG_URL).toBe(
-      "https://registry.raulmoracode.com",
-    );
-  });
-
-  it("exempts the registry scope from minimumReleaseAge only with shadcn", () => {
-    expect(REGISTRY_SCOPE_EXCLUDE).toBe("@raulmoracode/*");
-    expect(registryScopeExcludes()).toEqual(["@raulmoracode/*"]);
-    expect(
-      registryScopeExcludes({ ...FULL_TECH_SELECTION, shadcn: false }),
-    ).toEqual([]);
+  it("utilsTs exports cn combining clsx and tailwind-merge", () => {
+    const source = utilsTs();
+    expect(source).toContain('import { clsx, type ClassValue } from "clsx";');
+    expect(source).toContain('import { twMerge } from "tailwind-merge";');
+    expect(source).toContain("export function cn(...inputs: ClassValue[]) {");
+    expect(source).toContain("return twMerge(clsx(inputs));");
+    expectSingleTrailingNewline(source);
   });
 });
 
-describe("Next.js error pages", () => {
-  it("error.tsx is a client component with reset, using no theme tokens", () => {
-    const page = nextErrorPage();
-    expect(page.startsWith('"use client";\n')).toBe(true);
-    expect(page).toContain("export default function ErrorPage({");
-    expect(page).not.toContain("function Error(");
-    expect(page).toContain("reset: () => void;");
-    expect(page).toContain("onClick={reset}");
-    expect(page).toContain("Try again");
-    expect(page.endsWith("\n")).toBe(true);
-    expect(page).not.toContain("text-foreground");
-    expect(page).not.toContain("bg-background");
+describe("git hooks templates", () => {
+  it("huskyPreCommit runs check and tests", () => {
+    const hook = huskyPreCommit();
+    expect(hook).toBe("pnpm check\npnpm test\n");
   });
 
-  it("not-found.tsx links back home", () => {
-    const page = nextNotFoundPage();
-    expect(page).toContain('import Link from "next/link";');
-    expect(page).toContain('<Link href="/"');
-    expect(page).toContain("404");
-    expect(page.endsWith("\n")).toBe(true);
-    expect(page).not.toContain("use client");
+  it("huskyCommitMsg runs commitlint against the message file", () => {
+    const hook = huskyCommitMsg();
+    expect(hook).toContain('pnpm exec commitlint --edit "$1"');
+    expectSingleTrailingNewline(hook);
   });
 
-  it("carries no tokens or machine paths", () => {
-    for (const page of [nextErrorPage(), nextNotFoundPage()]) {
-      expect(page).not.toContain("/Users/");
-      expect(page).not.toContain("{{");
-    }
+  it("commitlintConfig extends the conventional config", () => {
+    const config = commitlintConfig();
+    expect(config).toContain("export default {");
+    expect(config).toContain('extends: ["@commitlint/config-conventional"],');
+    expectSingleTrailingNewline(config);
   });
 });
 
-describe("LICENSE", () => {
-  it("is the MIT license with the given holder and year", () => {
-    const text = licenseText({ holder: "Raul Mora", year: 2026 });
-    expect(text).toBe(
+describe("envExample", () => {
+  it("renders VITE_* placeholders for vite", () => {
+    const env = envExample("vite");
+    expect(env).toContain("# Environment variables");
+    expect(env).toContain("cp .env.example .env");
+    expect(env).toContain("VITE_API_URL=");
+    expect(env).toContain("VITE_PUBLIC_KEY=");
+    expect(env).not.toContain("NEXT_PUBLIC_");
+    expectSingleTrailingNewline(env);
+  });
+
+  it("renders NEXT_PUBLIC_* and server placeholders for next", () => {
+    const env = envExample("next");
+    expect(env).toContain("NEXT_PUBLIC_API_URL=");
+    expect(env).toContain("NEXT_PUBLIC_ANALYTICS_ID=");
+    expect(env).toContain("DATABASE_URL=");
+    expect(env).not.toContain("VITE_API_URL");
+    expectSingleTrailingNewline(env);
+  });
+});
+
+describe("editorconfigContent", () => {
+  it("declares root and the shared formatting rules", () => {
+    const config = editorconfigContent();
+    expect(config).toBe(
       [
-        "MIT License",
+        "root = true",
         "",
-        "Copyright (c) 2026 Raul Mora",
-        "",
-        "Permission is hereby granted, free of charge, to any person obtaining a copy",
-        'of this software and associated documentation files (the "Software"), to deal',
-        "in the Software without restriction, including without limitation the rights",
-        "to use, copy, modify, merge, publish, distribute, sublicense, and/or sell",
-        "copies of the Software, and to permit persons to whom the Software is",
-        "furnished to do so, subject to the following conditions:",
-        "",
-        "The above copyright notice and this permission notice shall be included in all",
-        "copies or substantial portions of the Software.",
-        "",
-        'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
-        "IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,",
-        "FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE",
-        "AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER",
-        "LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,",
-        "OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE",
-        "SOFTWARE.",
+        "[*]",
+        "charset = utf-8",
+        "end_of_line = lf",
+        "indent_style = space",
+        "indent_size = 2",
+        "insert_final_newline = true",
+        "trim_trailing_whitespace = true",
         "",
       ].join("\n"),
     );
-    expect(text.endsWith("\n")).toBe(true);
+    expectSingleTrailingNewline(config);
   });
+});
 
-  it("names a holder and reflects the year it is given", () => {
-    expect(LICENSE_TYPE).toBe("MIT");
-    expect(LICENSE_HOLDER).not.toBe("");
-    expect(
-      licenseText({ holder: LICENSE_HOLDER, year: new Date().getFullYear() }),
-    ).toContain(`Copyright (c) ${new Date().getFullYear()} ${LICENSE_HOLDER}`);
-  });
-
-  it("carries no tokens or machine paths", () => {
-    const text = licenseText({ holder: LICENSE_HOLDER, year: 2026 });
-    expect(text).not.toContain("/Users/");
-    expect(text).not.toContain("{{");
-    expect(text).not.toContain("$");
-  });
-
-  it("maps every license choice to its npm field", () => {
-    expect(licenseField("MIT")).toBe("MIT");
-    expect(licenseField("Apache-2.0")).toBe("Apache-2.0");
-    expect(licenseField("UNLICENSED")).toBe("UNLICENSED");
-    expect(licenseField("none")).toBeNull();
-    expect(isLicenseChoice("MIT")).toBe(true);
-    expect(isLicenseChoice("Apache-2.0")).toBe(true);
-    expect(isLicenseChoice("UNLICENSED")).toBe(true);
-    expect(isLicenseChoice("none")).toBe(true);
-    expect(isLicenseChoice("proprietary")).toBe(false);
-    expect(isLicenseChoice("")).toBe(false);
-    expect(isLicenseChoice(42)).toBe(false);
-  });
-
-  it("renders the LICENSE content per choice and none for no license", () => {
-    const mit = licenseFileContent("MIT", { holder: "Jane Doe", year: 2026 });
-    expect(mit).toContain("MIT License");
-    expect(mit).toContain("Copyright (c) 2026 Jane Doe");
-    const apache = licenseFileContent("Apache-2.0", {
-      holder: "Jane Doe",
-      year: 2026,
-    });
-    expect(apache).toContain("Apache License");
-    expect(apache).toContain("http://www.apache.org/licenses/LICENSE-2.0");
-    const proprietary = licenseFileContent("UNLICENSED", {
-      holder: "Jane Doe",
-      year: 2026,
-    });
-    expect(proprietary).toContain("All rights reserved.");
-    expect(licenseFileContent("none", { holder: "Jane Doe", year: 2026 })).toBe(
-      null,
+describe("opencodeConfigJson", () => {
+  it("is valid JSON pointing at the skills catalog", () => {
+    const raw = opencodeConfigJson();
+    expectSingleTrailingNewline(raw);
+    const config = JSON.parse(raw) as {
+      $schema: string;
+      skills: string[];
+    };
+    expect(config.$schema).toBe("https://opencode.ai/config.json");
+    expect(config.skills).toContain(
+      "https://raulmoracode.github.io/raulmoracode-skills/",
     );
   });
 });
 
-describe("branding", () => {
-  it("uses the raulmoracode title and CDN favicon", () => {
-    expect(SITE_TITLE).toBe("raulmoracode");
-    expect(FAVICON_URL).toBe("https://cdn.raulmoracode.com/icons/favicon.ico");
+describe("changelogMd", () => {
+  it("starts with # Changelog and has one Unreleased section", () => {
+    const changelog = changelogMd();
+    expect(changelog.startsWith("# Changelog\n")).toBe(true);
+    expect(changelog).toContain("\n## [Unreleased]\n");
+    expect(changelog.match(/## \[Unreleased\]/g)).toHaveLength(1);
+    expectSingleTrailingNewline(changelog);
   });
 });
 
-describe("pnpm-workspace.yaml", () => {
-  it("sets minimumReleaseAge to 10080", () => {
+describe("error pages", () => {
+  const themeTokenPattern =
+    /\b(?:bg|text|border|ring|fill|stroke)-(?:background|foreground|card|card-foreground|popover|popover-foreground|primary|primary-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|destructive|destructive-foreground|border|input|ring|sidebar[a-z-]*)\b|var\(--/;
+
+  it("nextErrorPage is a client component named ErrorPage without theme tokens", () => {
+    const page = nextErrorPage();
+    expect(page.startsWith('"use client";\n')).toBe(true);
+    expect(page).toContain("export default function ErrorPage(");
+    expect(page).not.toMatch(/export default function Error\b/);
+    expect(page).toContain("reset");
+    expect(page).not.toMatch(themeTokenPattern);
+    expectSingleTrailingNewline(page);
+  });
+
+  it("nextNotFoundPage links home without theme tokens", () => {
+    const page = nextNotFoundPage();
+    expect(page).toContain('import Link from "next/link";');
+    expect(page).toContain("export default function NotFound()");
+    expect(page).toContain("404");
+    expect(page).toContain('<Link href="/"');
+    expect(page).not.toMatch(themeTokenPattern);
+    expectSingleTrailingNewline(page);
+  });
+});
+
+describe("ciWorkflowYaml", () => {
+  it("runs the validation pipeline on pushes and pull requests", () => {
+    const workflow = ciWorkflowYaml();
+    expect(workflow).toContain("name: CI\n");
+    expect(workflow).toContain("\non:\n  push:\n  pull_request:\n");
+    expect(workflow).toContain("\npermissions:\n  contents: read\n");
+    expect(workflow).toContain(`  ${CI_VALIDATE_JOB}:\n`);
+    expect(workflow).toContain("pnpm install --frozen-lockfile");
+    for (const command of [
+      "pnpm check",
+      "pnpm typecheck",
+      "pnpm test",
+      "pnpm build",
+      "pnpm exec playwright install --with-deps chromium",
+      "pnpm e2e",
+    ]) {
+      expect(workflow).toContain(`- run: ${command}`);
+    }
+    const order = [
+      "pnpm check",
+      "pnpm typecheck",
+      "pnpm test",
+      "pnpm build",
+      "pnpm exec playwright install --with-deps chromium",
+      "pnpm e2e",
+    ].map((command) => workflow.indexOf(`- run: ${command}`));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(workflow).not.toContain("--force");
+    expectSingleTrailingNewline(workflow);
+  });
+});
+
+describe("gitignore", () => {
+  it("requires .env.example negation after .env.* and .opencode negations", () => {
+    const entries: readonly string[] = REQUIRED_GITIGNORE_ENTRIES;
+    const envPattern = entries.indexOf(".env.*");
+    const envExample = entries.indexOf("!.env.example");
+    expect(envPattern).toBeGreaterThanOrEqual(0);
+    expect(envExample).toBeGreaterThan(envPattern);
+    expect(entries).toContain("!.opencode/");
+    expect(entries).toContain("!.opencode/opencode.json");
+    expect(entries.some((entry) => entry.includes(".vscode"))).toBe(false);
+  });
+
+  it("mergeGitignoreEntries appends missing entries keeping existing lines", () => {
+    const merged = mergeGitignoreEntries("node_modules\ncustom.txt\n");
+    expect(merged).not.toBeNull();
+    expect(merged?.startsWith("node_modules\ncustom.txt\n")).toBe(true);
+    const lines = (merged ?? "").split("\n");
+    expect(lines.filter((line) => line === "node_modules")).toHaveLength(1);
+    expect(lines).toContain("custom.txt");
+    for (const entry of REQUIRED_GITIGNORE_ENTRIES) {
+      expect(lines).toContain(entry);
+    }
+    expectSingleTrailingNewline(merged ?? "");
+  });
+
+  it("returns null when all required entries are already present", () => {
+    const complete = `${REQUIRED_GITIGNORE_ENTRIES.join("\n")}\n`;
+    expect(mergeGitignoreEntries(complete)).toBeNull();
+  });
+
+  it("is idempotent and handles empty content", () => {
+    const first = mergeGitignoreEntries("dist\n");
+    expect(first).not.toBeNull();
+    expect(mergeGitignoreEntries(first ?? "")).toBeNull();
+    const empty = mergeGitignoreEntries("");
+    expect(empty).toBe(`${REQUIRED_GITIGNORE_ENTRIES.join("\n")}\n`);
+  });
+});
+
+describe("extras", () => {
+  it("exposes shadcn, registry and theme options", () => {
+    expect(EXTRA_OPTIONS.map((option) => option.id)).toEqual([
+      "shadcn",
+      "registry",
+      "theme",
+    ]);
+    for (const option of EXTRA_OPTIONS) {
+      expect(option.label.length).toBeGreaterThan(0);
+      expect(option.hint.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("NO_EXTRAS disables every extra", () => {
+    expect(NO_EXTRAS).toEqual({
+      shadcn: false,
+      registry: false,
+      theme: false,
+    });
+  });
+
+  it("cascades theme to registry and shadcn with English notes", () => {
+    const input = { shadcn: false, registry: false, theme: true };
+    const resolved = resolveExtrasSelection(input);
+    expect(resolved.selection).toEqual({
+      shadcn: true,
+      registry: true,
+      theme: true,
+    });
+    expect(resolved.notes).toEqual([
+      "The theme requires the registry: it will be included.",
+      "The registry requires shadcn: it will be included.",
+    ]);
+    expect(input).toEqual({ shadcn: false, registry: false, theme: true });
+  });
+
+  it("cascades registry to shadcn only", () => {
+    const resolved = resolveExtrasSelection({
+      shadcn: false,
+      registry: true,
+      theme: false,
+    });
+    expect(resolved.selection).toEqual({
+      shadcn: true,
+      registry: true,
+      theme: false,
+    });
+    expect(resolved.notes).toEqual([
+      "The registry requires shadcn: it will be included.",
+    ]);
+  });
+
+  it("leaves valid selections untouched without notes", () => {
+    const resolved = resolveExtrasSelection({
+      shadcn: true,
+      registry: false,
+      theme: false,
+    });
+    expect(resolved.selection).toEqual({
+      shadcn: true,
+      registry: false,
+      theme: false,
+    });
+    expect(resolved.notes).toEqual([]);
+    expect(resolveExtrasSelection(NO_EXTRAS)).toEqual({
+      selection: NO_EXTRAS,
+      notes: [],
+    });
+  });
+
+  it("selectedExtraLabels returns labels in option order", () => {
+    const all = selectedExtraLabels({
+      shadcn: true,
+      registry: true,
+      theme: true,
+    });
+    expect(all).toEqual(EXTRA_OPTIONS.map((option) => option.label));
+    expect(selectedExtraLabels(NO_EXTRAS)).toEqual([]);
+    expect(
+      selectedExtraLabels({ shadcn: true, registry: false, theme: true }),
+    ).toEqual(["shadcn", "Raulmoracode theme"]);
+  });
+});
+
+describe("pnpm workspace", () => {
+  it("pnpmWorkspaceYaml pins minimumReleaseAge", () => {
     expect(PNPM_MINIMUM_RELEASE_AGE).toBe(10080);
     expect(pnpmWorkspaceYaml()).toBe("minimumReleaseAge: 10080\n");
   });
 
-  it("creates the setting when no workspace file exists", () => {
+  it("mergePnpmWorkspaceYaml creates the file from scratch", () => {
     expect(mergePnpmWorkspaceYaml(null)).toBe("minimumReleaseAge: 10080\n");
-    expect(mergePnpmWorkspaceYaml("")).toBe("minimumReleaseAge: 10080\n");
+    expect(mergePnpmWorkspaceYaml("   \n")).toBe("minimumReleaseAge: 10080\n");
   });
 
-  it("replaces an existing minimumReleaseAge value", () => {
-    expect(mergePnpmWorkspaceYaml("minimumReleaseAge: 1440\n")).toBe(
-      "minimumReleaseAge: 10080\n",
-    );
-  });
-
-  it("preserves other settings such as minimumReleaseAgeExclude", () => {
+  it("preserves existing lines and replaces the release age", () => {
     const existing = [
-      "minimumReleaseAgeExclude:",
-      "  - '@tanstack/react-query@5.104.0'",
+      "packages:",
+      "  - 'apps/*'",
+      "minimumReleaseAge: 5",
+      "onlyBuiltDependencies:",
+      "  - esbuild",
       "",
     ].join("\n");
     const merged = mergePnpmWorkspaceYaml(existing);
-    expect(merged).toContain("minimumReleaseAge: 10080");
-    expect(merged).toContain("minimumReleaseAgeExclude:");
-    expect(merged).toContain("'@tanstack/react-query@5.104.0'");
+    expect(merged).toContain("packages:\n  - 'apps/*'\n");
+    expect(merged).toContain("onlyBuiltDependencies:\n  - esbuild\n");
+    expect(merged).toContain("minimumReleaseAge: 10080\n");
+    expect(merged).not.toContain("minimumReleaseAge: 5");
+    expect(merged.match(/minimumReleaseAge:/g)).toHaveLength(1);
+    expectSingleTrailingNewline(merged);
   });
 
-  it("does not double-quote entries already quoted by another tool", () => {
+  it("merges, dedupes and sorts excludes while unquoting existing entries", () => {
     const existing = [
+      "packages:",
+      "  - apps/*",
+      "minimumReleaseAge: 10080",
       "minimumReleaseAgeExclude:",
-      "  - '@radix-ui/react-accessible-icon@1.1.16'",
-      "  - '@radix-ui/react-accordion@1.2.21'",
+      "  - 'z-pkg'",
+      '  - "@scope/b"',
+      "  - '@scope/a'",
+      "  - 'it''s'",
       "",
     ].join("\n");
-    const merged = mergePnpmWorkspaceYaml(existing, ["react@19.3.0"]);
-    expect(merged).toContain("  - '@radix-ui/react-accessible-icon@1.1.16'");
-    expect(merged).toContain("  - '@radix-ui/react-accordion@1.2.21'");
-    expect(merged).toContain("  - 'react@19.3.0'");
-    expect(merged).not.toContain("''");
+    const merged = mergePnpmWorkspaceYaml(existing, [
+      "@scope/a",
+      "a-pkg",
+      "z-pkg",
+      "",
+    ]);
+    expect(merged).toContain("minimumReleaseAgeExclude:\n");
+    expect(merged).toContain("  - '@scope/a'\n");
+    expect(merged).toContain("  - '@scope/b'\n");
+    expect(merged).toContain("  - 'a-pkg'\n");
+    expect(merged).toContain("  - 'it''s'\n");
+    expect(merged).toContain("  - 'z-pkg'\n");
+    expect(merged).not.toContain("''@scope/a''");
+    const excludeLines = merged
+      .split("\n")
+      .filter((line) => line.startsWith("  - '"));
+    expect(excludeLines).toEqual([
+      "  - '@scope/a'",
+      "  - '@scope/b'",
+      "  - 'a-pkg'",
+      "  - 'it''s'",
+      "  - 'z-pkg'",
+    ]);
+    expect(merged.match(/minimumReleaseAgeExclude:/g)).toHaveLength(1);
   });
 
-  it("escapes single quotes when writing an exclusion", () => {
-    const merged = mergePnpmWorkspaceYaml(null, ["weird'name@1.0.0"]);
-    expect(merged).toContain("  - 'weird''name@1.0.0'");
+  it("is idempotent", () => {
+    const first = mergePnpmWorkspaceYaml(
+      "packages:\n  - apps/*\nminimumReleaseAgeExclude:\n  - 'react'\n",
+      ["vitest", "react"],
+    );
+    const second = mergePnpmWorkspaceYaml(first, ["vitest", "react"]);
+    expect(second).toBe(first);
   });
 
-  it("collects every locked package from pnpm list --json", () => {
+  it("collectLockedPackages walks arrays, sections and nested deps sorted", () => {
     const tree = [
       {
-        name: "my-project",
-        version: "0.1.0",
+        name: "app",
         dependencies: {
-          react: { version: "19.3.0" },
-          "@tanstack/react-query": {
-            version: "5.104.0",
+          react: { version: "19.0.0" },
+          shared: { version: "1.0.0" },
+        },
+        devDependencies: {
+          vitest: {
+            version: "5.0.0",
             dependencies: {
-              "@tanstack/query-core": { version: "5.104.0" },
-              react: { version: "19.3.0" },
+              nested: { version: "0.5.0" },
             },
           },
         },
-        devDependencies: {
-          vitest: { version: "5.0.2" },
-        },
+      },
+      {
+        name: "package-b",
+        optionalDependencies: { optional: { version: "2.0.0" } },
+        peerDependencies: { peer: { version: "3.0.0" } },
+        devDependencies: { shared: { version: "1.0.0" } },
       },
     ];
     expect(collectLockedPackages(tree)).toEqual([
-      "@tanstack/query-core@5.104.0",
-      "@tanstack/react-query@5.104.0",
-      "react@19.3.0",
-      "vitest@5.0.2",
+      "nested@0.5.0",
+      "optional@2.0.0",
+      "peer@3.0.0",
+      "react@19.0.0",
+      "shared@1.0.0",
+      "vitest@5.0.0",
     ]);
   });
 
-  it("merges new exclusions without duplicating existing ones", () => {
-    const merged = mergePnpmWorkspaceYaml(
-      "minimumReleaseAgeExclude:\n  - vite@8.3.1\n",
-      ["vite@8.3.1", "react@19.3.0"],
-    );
-    expect(merged).toContain("minimumReleaseAge: 10080");
-    expect(merged).toContain("  - 'vite@8.3.1'");
-    expect(merged).toContain("  - 'react@19.3.0'");
-    expect(merged.match(/vite@8\.3\.1/g)?.length).toBe(1);
-  });
-});
-
-describe("agents guide", () => {
-  it("provides the project facts for coding agents", () => {
-    const content = agentsMd();
-    expect(content).toContain("# AGENTS.md");
-    expect(content).toContain("`@raulmoracode/create`");
-    expect(content).toContain("source of truth");
-    expect(content).toContain("pnpm check");
-    expect(content).toContain("pnpm test");
-    expect(content).toContain("pnpm build");
-    expect(content).toContain("## Project tooling");
-    expect(content).toContain("uses pnpm exclusively");
-    expect(content).toContain("siteHead()");
-    expect(content).toContain(RAULMORACODE_REGISTRY_ADD_EXAMPLE);
-    expect(content).not.toContain("shadcn@latest");
-    expect(content).toContain("https://registry.raulmoracode.com");
-    expect(content).toContain("@components/*");
-  });
-
-  it("delegates how to work to the skills catalog", () => {
-    const content = agentsMd();
-    expect(content).toContain("## Skills");
-    expect(content).toContain(
-      "https://raulmoracode.github.io/raulmoracode-skills/",
-    );
-    expect(content).toContain("`.opencode/opencode.json` loads that catalog");
-    expect(content).toContain("`raulmoracode-mode`");
-    for (const skill of [
-      "`test-before-finishing`",
-      "`verify-before-claiming`",
-      "`no-made-up-results`",
-      "`security-first`",
-      "`clear-final-report`",
-    ]) {
-      expect(content, skill).toContain(skill);
-    }
-    // Fallback non-negotiables when the catalog is unavailable.
-    expect(content).toContain("Use pnpm only, never npm or yarn.");
-    expect(content).toContain("no `^`, no `~`, no `latest`");
-    expect(content).toContain(
-      "Never claim a command was run, or that something works, when it was not verified.",
-    );
-    expect(content).toContain("Never delete or overwrite the user's content.");
-  });
-
-  it("keeps only project facts, without the sections the catalog owns", () => {
-    const content = agentsMd();
-    for (const prose of [
-      "## General principles",
-      "## Code style",
-      "## Architecture",
-      "## Git\n",
-      "## Pull requests",
-      "## Changelog",
-      "## Security",
-      "## Adding dependencies",
-      "## Environment variables",
-      "## Deployment",
-      "## Working with existing code",
-      "## Final response",
-    ]) {
-      expect(content, prose).not.toContain(prose);
-    }
-  });
-
-  it("lists the OpenCode catalog configuration in the tree", () => {
-    expect(agentsMd()).toContain(".opencode/opencode.json");
-  });
-
-  it("gates the components section on shadcn", () => {
-    expect(agentsMd()).toContain("## Components and UI");
-    const withoutShadcn = agentsMd("vite", {
-      ...FULL_TECH_SELECTION,
-      shadcn: false,
-    });
-    expect(withoutShadcn).not.toContain("## Components and UI");
-  });
-
-  it("includes pnpm typecheck in the validation commands", () => {
-    const content = agentsMd();
-    expect(content).toContain("## Validation");
-    expect(content).toContain("```bash\npnpm check\npnpm typecheck\n");
-    expect(content).toContain("pnpm build\n```");
-  });
-
-  it("documents structure, dependencies, scripts and site identity without leaving an empty command fence", () => {
-    const content = agentsMd();
-    expect(content).toContain("## Project structure");
-    expect(content).toContain("components/");
-    expect(content).toContain("hooks/");
-    expect(content).toContain("site.ts");
-    expect(content).toContain("Use pnpm exclusively and pin exact versions");
-    expect(content).toContain("CI=true pnpm test");
-    expect(content).toContain("## Site identity");
-    expect(content).not.toContain("## Git hooks and commits");
-    expect(content).not.toContain("```bash\n```");
-
-    const bare = agentsMd("vite", {
-      ...FULL_TECH_SELECTION,
-      biome: false,
-      testing: false,
-    });
-    expect(bare).not.toContain("## Git hooks and commits");
-    expect(bare).not.toContain("```bash\n```");
-    expect(bare).toContain("pnpm typecheck");
-  });
-});
-
-describe("Tailwind configuration", () => {
-  it("css entry point imports Tailwind 4 and maps the shadcn tokens", () => {
-    const content = tailwindCss();
+  it("collectLockedPackages accepts a single object and ignores junk", () => {
+    expect(collectLockedPackages(null)).toEqual([]);
+    expect(collectLockedPackages("nope")).toEqual([]);
     expect(
-      content.startsWith('@import "tailwindcss";\n\n@theme inline {\n'),
-    ).toBe(true);
-    expect(content.endsWith("}\n")).toBe(true);
-    for (const line of [
-      "  --color-background: var(--background);",
-      "  --color-foreground: var(--foreground);",
-      "  --color-primary: var(--primary);",
-      "  --color-destructive-foreground: var(--destructive-foreground);",
-      "  --color-border: var(--border);",
-      "  --color-input: var(--input);",
-      "  --color-ring: var(--ring);",
-      "  --color-chart-1: var(--chart-1);",
-      "  --color-sidebar-ring: var(--sidebar-ring);",
-      "  --radius-sm: calc(var(--radius) - 4px);",
-      "  --radius-xl: calc(var(--radius) + 4px);",
-    ]) {
-      expect(content, line).toContain(line);
-    }
-  });
-
-  it("vite config wires the official Vite plugin", () => {
-    const content = viteTailwindConfig();
-    expect(content).toContain('import tailwindcss from "@tailwindcss/vite"');
-    expect(content).toContain("plugins: [react(), tailwindcss(), siteHead()]");
-    expect(content).toContain('import { site } from "./src/config/site.js";');
-    expect(content).toContain("transformIndexHtml");
-  });
-
-  it("vite config maps the @ path alias to src", () => {
-    const content = viteTailwindConfig();
-    expect(content).toContain('"@": fileURLToPath(new URL("./src"');
-  });
-
-  it("next.js uses the PostCSS plugin", () => {
-    const content = nextPostcssConfig();
-    expect(content).toContain('plugins: ["@tailwindcss/postcss"]');
-    expect(content).not.toContain("tailwind.config");
-  });
-
-  it("vite config without tailwind still wires the site head and the alias", () => {
-    const content = viteBaseConfig();
-    expect(content).toContain('import { site } from "./src/config/site.js";');
-    expect(content).toContain("plugins: [react(), siteHead()]");
-    expect(content).toContain("transformIndexHtml");
-    expect(content).toContain('"@": fileURLToPath(new URL("./src"');
-    expect(content).not.toContain("tailwindcss");
-    expect(content.endsWith("\n")).toBe(true);
-  });
-});
-
-describe("TanStack Query and testing configuration", () => {
-  it("query client exposes a configured QueryClient", () => {
-    const content = queryClientConfig();
-    expect(content).toContain(
-      'import { QueryClient } from "@tanstack/react-query"',
-    );
-    expect(content).toContain("export const queryClient");
-  });
-
-  it("vitest runs in the jsdom environment", () => {
-    const content = vitestConfig();
-    expect(content).toContain('environment: "jsdom"');
-  });
-
-  it("vitest resolves the @ alias from src", () => {
-    const content = vitestConfig();
-    expect(content).toContain('import { fileURLToPath } from "node:url";');
-    expect(content).toContain(
-      '"@": fileURLToPath(new URL("./src", import.meta.url)),',
-    );
-  });
-
-  it("smoke test uses Testing Library with jsdom", () => {
-    const content = smokeTest();
-    expect(content).toContain("@testing-library/react");
-  });
-});
-
-describe("Playwright configuration", () => {
-  it("pins the framework-specific dev server port", () => {
-    expect(playwrightPort("vite")).toBe(5173);
-    expect(playwrightPort("next")).toBe(3000);
-  });
-
-  it("runs e2e specs in a real Chromium browser", () => {
-    for (const framework of ["vite", "next"] as const) {
-      const content = playwrightConfig(framework);
-      expect(content).toContain('testDir: "./e2e"');
-      expect(content).toContain('testMatch: "**/*.e2e.ts"');
-      expect(content).toContain('name: "chromium"');
-      expect(content).toContain("projects:");
-      expect(content).toContain("webServer:");
-      expect(content).toContain('command: "pnpm dev"');
-      expect(content).toContain("reuseExistingServer: !process.env.CI");
-      expect(content.endsWith("\n")).toBe(true);
-    }
-  });
-
-  it("targets the framework dev server URL", () => {
-    expect(playwrightConfig("vite")).toContain("const port = 5173;");
-    expect(playwrightConfig("vite")).toContain(
-      `baseURL: \`http://localhost:\${port}\``,
-    );
-    expect(playwrightConfig("next")).toContain("const port = 3000;");
-  });
-
-  it("ships an example e2e spec that checks the home page", () => {
-    const spec = playwrightSmokeSpec();
-    expect(spec).toContain('from "@playwright/test"');
-    expect(spec).toContain('test("home page renders"');
-    expect(spec).toContain('await page.goto("/")');
-    expect(spec).toContain('page.getByText("hello")');
-    expect(spec.endsWith("\n")).toBe(true);
-  });
-
-  it("contains no tokens, credentials or machine-specific paths", () => {
-    for (const content of [
-      playwrightConfig("vite"),
-      playwrightConfig("next"),
-      playwrightSmokeSpec(),
-    ]) {
-      expect(content).not.toMatch(/ghp_/);
-      expect(content).not.toMatch(/github_pat_/);
-      expect(content).not.toMatch(/_authToken/);
-      expect(content).not.toMatch(/\/Users\//);
-      expect(content).not.toMatch(/\/home\//);
-      expect(content).not.toMatch(/[A-Z]:\\/);
-    }
-  });
-});
-
-describe("Husky hooks", () => {
-  it("generates the exact pre-commit hook with trailing newline", () => {
-    expect(huskyPreCommit()).toBe("pnpm check\npnpm test\n");
-    expect(huskyPreCommit().endsWith("\n")).toBe(true);
-  });
-
-  it("generates the exact commit-msg hook with trailing newline", () => {
-    expect(huskyCommitMsg()).toBe('pnpm exec commitlint --edit "$1"\n');
-    expect(huskyCommitMsg().endsWith("\n")).toBe(true);
-  });
-
-  it("uses the expected hook filenames", () => {
-    const hookFiles = [".husky/pre-commit", ".husky/commit-msg"];
-    expect(hookFiles).toContain(".husky/pre-commit");
-    expect(hookFiles).toContain(".husky/commit-msg");
-  });
-
-  it("contains no tokens, credentials or machine-specific paths", () => {
-    for (const content of [huskyPreCommit(), huskyCommitMsg()]) {
-      expect(content).not.toMatch(/ghp_/);
-      expect(content).not.toMatch(/github_pat_/);
-      expect(content).not.toMatch(/_authToken/);
-      expect(content).not.toMatch(/\/Users\//);
-      expect(content).not.toMatch(/\/home\//);
-      expect(content).not.toMatch(/[A-Z]:\\/);
-    }
-  });
-});
-
-describe("Tech preset", () => {
-  it("full preset selects every technology", () => {
-    expect(TECH_IDS).toHaveLength(11);
-    for (const id of TECH_IDS) {
-      expect(FULL_TECH_SELECTION[id]).toBe(true);
-    }
-  });
-
-  it("keeps a valid selection untouched without notes", () => {
-    const { selection, notes } = resolveTechSelection({
-      ...FULL_TECH_SELECTION,
-    });
-    expect(selection).toEqual(FULL_TECH_SELECTION);
-    expect(notes).toEqual([]);
-  });
-
-  it("forces Tailwind when shadcn is kept without it", () => {
-    const { selection, notes } = resolveTechSelection({
-      ...FULL_TECH_SELECTION,
-      tailwind: false,
-    });
-    expect(selection.shadcn).toBe(true);
-    expect(selection.tailwind).toBe(true);
-    expect(notes).toHaveLength(1);
-    expect(notes[0]).toContain("Tailwind");
-  });
-
-  it("forces shadcn (and Tailwind) when the theme is kept without them", () => {
-    const { selection, notes } = resolveTechSelection({
-      ...FULL_TECH_SELECTION,
-      tailwind: false,
-      shadcn: false,
-    });
-    expect(selection.theme).toBe(true);
-    expect(selection.shadcn).toBe(true);
-    expect(selection.tailwind).toBe(true);
-    expect(notes).toHaveLength(2);
-    expect(notes[0]).toContain("shadcn");
-    expect(notes[1]).toContain("Tailwind");
-  });
-
-  it("accepts a fully deselected preset", () => {
-    const none = Object.fromEntries(
-      TECH_IDS.map((id) => [id, false]),
-    ) as typeof FULL_TECH_SELECTION;
-    const { selection, notes } = resolveTechSelection(none);
-    expect(selection.tailwind).toBe(false);
-    expect(notes).toEqual([]);
-  });
-});
-
-describe("Husky hooks with tech selection", () => {
-  it("omits pnpm check when Biome is deselected", () => {
-    expect(huskyPreCommit({ ...FULL_TECH_SELECTION, biome: false })).toBe(
-      "pnpm test\n",
-    );
-  });
-
-  it("omits pnpm test when testing is deselected", () => {
-    expect(huskyPreCommit({ ...FULL_TECH_SELECTION, testing: false })).toBe(
-      "pnpm check\n",
-    );
-  });
-
-  it("writes an empty hook when neither Biome nor testing is kept", () => {
-    expect(
-      huskyPreCommit({
-        ...FULL_TECH_SELECTION,
-        biome: false,
-        testing: false,
+      collectLockedPackages({
+        dependencies: {
+          broken: { version: "" },
+          missing: {},
+          notObject: "1.0.0",
+          good: { version: "1.2.3" },
+        },
       }),
-    ).toBe("");
-  });
-});
-
-describe("Commitlint configuration", () => {
-  it("generates commitlint.config.ts with the conventional base", () => {
-    const content = commitlintConfig();
-    expect(content).toContain("@commitlint/config-conventional");
-    expect(content).toContain("extends");
-    expect(content.endsWith("\n")).toBe(true);
-  });
-
-  it("supports Conventional Commit types", () => {
-    const content = commitlintConfig();
-    expect(content).toContain("@commitlint/config-conventional");
-  });
-
-  it("contains no tokens, credentials or machine-specific paths", () => {
-    const content = commitlintConfig();
-    expect(content).not.toMatch(/ghp_/);
-    expect(content).not.toMatch(/github_pat_/);
-    expect(content).not.toMatch(/_authToken/);
-    expect(content).not.toMatch(/\/Users\//);
-    expect(content).not.toMatch(/\/home\//);
-    expect(content).not.toMatch(/[A-Z]:\\/);
-  });
-});
-
-describe("CI workflow template", () => {
-  it("generates ci.yml with install, check, typecheck, test and build steps", () => {
-    const content = ciWorkflowYaml();
-    expect(content).toContain("name: CI");
-    expect(content).toContain("pull_request:");
-    expect(content).toContain("pnpm install --no-frozen-lockfile");
-    expect(content).toContain("pnpm check");
-    expect(content).toContain("pnpm typecheck");
-    expect(content).toContain("pnpm test");
-    expect(content).toContain("pnpm build");
-    expect(content).not.toContain("deploy");
-    expect(content.endsWith("\n")).toBe(true);
-  });
-
-  it("runs the Playwright E2E steps only when playwright is selected", () => {
-    const full = ciWorkflowYaml();
-    expect(full).toContain("pnpm exec playwright install --with-deps chromium");
-    expect(full).toContain("pnpm e2e");
-    const none = ciWorkflowYaml({ ...FULL_TECH_SELECTION, playwright: false });
-    expect(none).not.toContain("playwright");
-    expect(none).not.toContain("pnpm e2e");
-  });
-});
-
-describe("Dependabot configuration", () => {
-  it("pins the exact bytes of .github/dependabot.yml", () => {
-    expect(dependabotYaml()).toBe(
-      [
-        "version: 2",
-        "updates:",
-        "  - package-ecosystem: npm # pnpm projects use the npm ecosystem",
-        "    directory: /",
-        "    schedule:",
-        "      interval: weekly",
-        "    versioning-strategy: increase # bumps exact versions, never creates ranges",
-        "    cooldown:",
-        `      # Same 7-day maturity gate as pnpm-workspace.yaml (minimumReleaseAge: ${PNPM_MINIMUM_RELEASE_AGE})`,
-        `      default-days: ${PNPM_MINIMUM_RELEASE_AGE / 1440}`,
-        "    groups:",
-        "      minor-and-patch:",
-        "        applies-to: version-updates",
-        "        update-types:",
-        "          - minor",
-        "          - patch",
-        "",
-      ].join("\n"),
-    );
-    expect(dependabotYaml().endsWith("\n")).toBe(true);
-  });
-
-  it("targets the npm ecosystem (pnpm) at the repo root", () => {
-    const content = dependabotYaml();
-    expect(content).toContain("version: 2");
-    expect(content).toContain("package-ecosystem: npm");
-    expect(content).toContain("    directory: /");
-    expect(content).toContain("interval: weekly");
-  });
-
-  it("uses versioning-strategy increase so exact pins never become ranges", () => {
-    const content = dependabotYaml();
-    expect(content).toContain("versioning-strategy: increase");
-    expect(content).not.toContain("versioning-strategy: widen");
-    expect(content).not.toContain("versioning-strategy: lockfile-only");
-    expect(content).not.toContain("versioning-strategy: increase-if-necessary");
-  });
-
-  it("mirrors the pnpm minimumReleaseAge gate in the cooldown", () => {
-    const content = dependabotYaml();
-    expect(PNPM_MINIMUM_RELEASE_AGE).toBe(10080);
-    expect(content).toContain(
-      `default-days: ${PNPM_MINIMUM_RELEASE_AGE / 1440}`,
-    );
-    expect(content).toContain(`minimumReleaseAge: ${PNPM_MINIMUM_RELEASE_AGE}`);
-  });
-
-  it("groups minor and patch bumps into one PR, leaving majors individual", () => {
-    const content = dependabotYaml();
-    expect(content).toContain("groups:");
-    expect(content).toContain("minor-and-patch:");
-    expect(content).toContain("applies-to: version-updates");
-    expect(content).toContain("          - minor");
-    expect(content).toContain("          - patch");
-    expect(content).not.toContain("          - major");
-  });
-
-  it("contains no tokens or machine-specific paths", () => {
-    const content = dependabotYaml();
-    expect(content).not.toMatch(/ghp_/);
-    expect(content).not.toMatch(/github_pat_/);
-    expect(content).not.toMatch(/_authToken/);
-    expect(content).not.toMatch(/\/Users\//);
-    expect(content).not.toMatch(/\/home\//);
-    expect(content).not.toMatch(/[A-Z]:\\/);
-  });
-});
-
-describe("CHANGELOG template", () => {
-  it("generates CHANGELOG.md following Keep a Changelog", () => {
-    const content = changelogMd();
-    expect(content).toContain("# Changelog");
-    expect(content).toContain("keepachangelog.com");
-    expect(content).toContain("## [Unreleased]");
-    expect(content).toContain("### Added");
-    expect(content).toContain("### Changed");
-    expect(content).toContain("### Fixed");
-    expect(content.endsWith("\n")).toBe(true);
-  });
-});
-
-describe("Generated README", () => {
-  const versions: Record<string, string> = {
-    react: "19.3.0",
-    "react-dom": "19.3.0",
-    vite: "8.3.1",
-    next: "16.3.6",
-    typescript: "7.0.2",
-    tailwindcss: "4.3.3",
-    "@tanstack/react-query": "5.104.0",
-    zustand: "5.0.15",
-    "react-hook-form": "7.89.0",
-    zod: "4.6.5",
-    "@biomejs/biome": "2.5.14",
-    vitest: "5.0.2",
-    "@playwright/test": "1.64.0",
-    husky: "9.1.7",
-  };
-
-  const viteScripts: Record<string, string> = {
-    dev: "vite",
-    build: "tsc -b && vite build",
-    typecheck: "tsc -b",
-    check: "biome check .",
-    format: "biome format --write .",
-    lint: "biome lint .",
-    test: "vitest",
-    e2e: "playwright test",
-    prepare: "husky",
-  };
-
-  function viteOptions(): ReadmeOptions {
-    return {
-      projectName: "my-project",
-      githubUrl: "https://github.com/raulmoracode/my-project",
-      frameworkId: "vite",
-      frameworkLabel: "React + Vite",
-      scripts: viteScripts,
-      versions,
-      pnpmVersion: "12.6.0",
-      selection: { ...FULL_TECH_SELECTION },
-    };
-  }
-
-  it("titles with the project name and credits the generator", () => {
-    const content = readmeMd(viteOptions());
-    expect(content).toContain("# my-project");
-    expect(content).toContain(
-      "This is a **React + Vite** project generated with [`@raulmoracode/create`]",
-    );
-    expect(content).toContain(CREATE_REPO_URL);
-    expect(content.endsWith("\n")).toBe(true);
-  });
-
-  it("pins requirements and links the repository", () => {
-    const content = readmeMd(viteOptions());
-    expect(content).toContain("**Node.js 24**");
-    expect(content).toContain("**pnpm 12.6.0**");
-    expect(content).toContain(
-      "[github.com/raulmoracode/my-project](https://github.com/raulmoracode/my-project)",
-    );
-    expect(content).toContain(SITE_URL);
-  });
-
-  it("tables only real scripts in canonical order, skipping lifecycle ones", () => {
-    const content = readmeMd(viteOptions());
-    const rows = content
-      .split("\n")
-      .filter((line) => line.startsWith("| `pnpm "));
-    expect(rows.map((row) => /`pnpm (\w+)`/.exec(row)?.[1])).toEqual([
-      "dev",
-      "build",
-      "typecheck",
-      "check",
-      "format",
-      "lint",
-      "test",
-      "e2e",
-    ]);
-    expect(content).toContain("(`dist/`)");
-    expect(content).not.toContain("pnpm prepare");
-  });
-
-  it("lists the selected stack with exact versions", () => {
-    const content = readmeMd(viteOptions());
-    expect(content).toContain(
-      "**React 19.3.0 + Vite 8.3.1 + TypeScript 7.0.2**",
-    );
-    expect(content).toContain("**Tailwind CSS 4.3.3**");
-    expect(content).toContain("**TanStack Query 5.104.0**");
-    expect(content).toContain("**Zustand 5.0.15**");
-    expect(content).toContain("**React Hook Form 7.89.0 + Zod 4.6.5**");
-    expect(content).toContain("**Biome 2.5.14**");
-    expect(content).toContain("**Vitest 5.0.2 + Testing Library**");
-    expect(content).toContain("**Playwright 1.64.0**");
-    expect(content).toContain("**Husky 9.1.7 + Commitlint**");
-  });
-
-  it("documents CI, changelog and generated root files", () => {
-    const content = readmeMd(viteOptions());
-    expect(content).toContain("## Continuous integration");
-    expect(content).toContain(".github/workflows/ci.yml");
-    expect(content).toContain("Deployment is manual");
-    expect(content).toContain("CHANGELOG.md");
-    expect(content).toContain(".husky/");
-    expect(content).toContain("commitlint.config.ts");
-  });
-
-  it("keeps CI and changelog without Husky, omitting hook files", () => {
-    const content = readmeMd({
-      ...viteOptions(),
-      selection: { ...FULL_TECH_SELECTION, husky: false },
-    });
-    expect(content).toContain("## Continuous integration");
-    expect(content).toContain("CHANGELOG.md");
-    expect(content).not.toContain(".husky/");
-    expect(content).not.toContain("commitlint.config.ts");
-    expect(content).not.toContain("Git workflow");
-  });
-
-  it("completes the tree with site config, error pages and tooling files", () => {
-    const vite = readmeMd(viteOptions());
-    expect(vite).toContain("site.ts");
-    expect(vite).toContain("LICENSE");
-    expect(vite).toContain("biome.json");
-    expect(vite).toContain("vitest.config.ts");
-    expect(vite).toContain(".vscode/");
-    expect(vite).toContain("vite.config.ts");
-    expect(vite).toContain("siteHead");
-    const next = readmeMd({
-      ...viteOptions(),
-      frameworkId: "next",
-      frameworkLabel: "Next.js",
-    });
-    expect(next).toContain("site.ts");
-    expect(next).toContain("error.tsx");
-    expect(next).toContain("not-found.tsx");
-    expect(next).toContain("LICENSE");
-    expect(next).not.toContain("vite.config.ts");
-  });
-
-  it("omits deselected tooling files from the tree", () => {
-    const content = readmeMd({
-      ...viteOptions(),
-      selection: {
-        ...FULL_TECH_SELECTION,
-        biome: false,
-        testing: false,
-        vscode: false,
-      },
-    });
-    expect(content).not.toContain("biome.json");
-    expect(content).not.toContain("vitest.config.ts");
-    expect(content).not.toContain(".vscode/");
-    expect(content).toContain("site.ts");
-    expect(content).toContain("LICENSE");
-  });
-
-  it("documents the namespaced registry workflow with shadcn", () => {
-    const content = readmeMd(viteOptions());
-    expect(content).toContain(RAULMORACODE_REGISTRY_ADD_EXAMPLE);
-    expect(content).toContain("https://registry.raulmoracode.com");
-    expect(content).toContain("`pre-commit` runs `pnpm check` and `pnpm test`");
-    expect(content).toContain("src/main.tsx");
-  });
-
-  it("adapts to Next.js with deselected techs", () => {
-    const content = readmeMd({
-      projectName: "my-app",
-      githubUrl: "https://github.com/raulmoracode/my-app",
-      frameworkId: "next",
-      frameworkLabel: "Next.js",
-      scripts: { dev: "next dev", build: "next build", start: "next start" },
-      versions: { next: "16.3.6", react: "19.3.0" },
-      pnpmVersion: "12.6.0",
-      selection: {
-        tailwind: false,
-        shadcn: false,
-        "tanstack-query": false,
-        zustand: false,
-        forms: false,
-        biome: false,
-        testing: false,
-        playwright: false,
-        husky: false,
-        vscode: false,
-      },
-    });
-    expect(content).toContain("# my-app");
-    expect(content).toContain("This is a **Next.js** project generated with");
-    expect(content).toContain("**Next.js 16.3.6 + React 19.3.0 + TypeScript**");
-    expect(content).toContain("| `pnpm start` | Start the production server |");
-    expect(content).toContain("(`.next/`)");
-    expect(content).not.toContain("Tailwind");
-    expect(content).not.toContain("shadcn components");
-    expect(content).not.toContain("components.json");
-    expect(content).not.toContain("providers.tsx");
-    expect(content).not.toContain("test/");
-    expect(content).not.toContain("Git workflow");
-    expect(content).toContain("layout.tsx");
-    expect(content).not.toContain("main.tsx");
+    ).toEqual(["good@1.2.3"]);
   });
 });

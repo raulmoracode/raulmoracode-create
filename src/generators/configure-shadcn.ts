@@ -3,6 +3,7 @@ import {
   utilsTs,
   withRegistryAliases,
 } from "../config/components.js";
+import type { ExtrasSelection } from "../config/extras.js";
 import type { ProjectFramework } from "../frameworks/types.js";
 import {
   joinPath,
@@ -43,14 +44,20 @@ export async function ensureRegistryAliases(projectDir: string): Promise<void> {
 export async function configureShadcn(
   projectDir: string,
   framework: ProjectFramework,
+  extras: ExtrasSelection,
 ): Promise<void> {
   await writeTextFile(
     joinPath(projectDir, "components.json"),
-    componentsJson(framework.componentsJsonOptions()),
+    componentsJson({
+      ...framework.componentsJsonOptions(),
+      registry: extras.registry,
+    }),
   );
   await writeTextFile(
     joinPath(projectDir, "src", "lib", "utils.ts"),
     utilsTs(),
   );
-  await ensureRegistryAliases(projectDir);
+  if (extras.registry) {
+    await ensureRegistryAliases(projectDir);
+  }
 }

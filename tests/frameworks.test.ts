@@ -1,98 +1,100 @@
-import { describe, expect, it } from "vitest";
-import type { TechSelection } from "../src/config/tech.js";
-import { FULL_TECH_SELECTION } from "../src/config/tech.js";
-import { getFramework } from "../src/frameworks/index.js";
-import { nextFramework } from "../src/frameworks/next.js";
-import type { PackageJson } from "../src/frameworks/types.js";
-import { viteFramework } from "../src/frameworks/vite.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  devDependencies,
-  normalizePackageJson,
-  PNPM_VERSION,
-  patchPackageJson,
-  pinnedPackages,
-  pnpmAddArgs,
-  pnpmAddDevArgs,
-  pnpmInstallArgs,
-  runtimeDependencies,
-} from "../src/generators/configure-project.js";
+  nextPostcssConfig,
+  tailwindCss,
+  viteConfig,
+} from "../src/config/tailwind.js";
+import { getFramework } from "../src/frameworks/index.js";
+import { createProject } from "../src/generators/create-project.js";
+import {
+  joinPath,
+  listDirEntries,
+  pathExists,
+  readJsonFile,
+  readTextFile,
+  writeTextFile,
+} from "../src/utils/filesystem.js";
 
-const NO_TECH: TechSelection = {
-  tailwind: false,
-  shadcn: false,
-  theme: false,
-  "tanstack-query": false,
-  zustand: false,
-  forms: false,
-  biome: false,
-  testing: false,
-  playwright: false,
-  husky: false,
-  vscode: false,
-};
+const execMock = vi.hoisted(() => vi.fn());
 
-function viteTemplatePackageJson(): PackageJson {
-  return {
-    name: "vite-react-typescript-starter",
-    private: true,
-    version: "0.0.0",
-    type: "module",
-    scripts: {
-      dev: "vite",
-      build: "tsc -b && vite build",
-      lint: "oxlint",
-      preview: "vite preview",
-    },
-    dependencies: {
-      react: "^19.2.8",
-      "react-dom": "^19.2.8",
-    },
-    devDependencies: {
-      "@types/node": "^24.13.3",
-      "@types/react": "^19.2.18",
-      "@types/react-dom": "^19.2.7",
-      "@vitejs/plugin-react": "^6.1.1",
-      globals: "^16.5.0",
-      oxlint: "^1.81.0",
-      typescript: "~6.0.2",
-      vite: "^8.3.0",
-    },
-  };
-}
+vi.mock("../src/utils/exec.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/utils/exec.js")>();
+  return { ...actual, exec: execMock };
+});
 
-describe("frameworks", () => {
-  it("registers vite and next under the expected ids", () => {
-    expect(getFramework("vite")).toBe(viteFramework);
-    expect(getFramework("next")).toBe(nextFramework);
-    expect(viteFramework.label).toBe("React + Vite");
-    expect(nextFramework.label).toBe("Next.js");
+const vite = getFramework("vite");
+const next = getFramework("next");
+
+let projectDir = "";
+
+beforeEach(async () => {
+  execMock.mockReset();
+  projectDir = await mkdtemp(joinPath(tmpdir(), "raulmoracode-frameworks-"));
+});
+
+afterEach(async () => {
+  await rm(projectDir, { recursive: true, force: true });
+});
+
+describe("getFramework", () => {
+  it("returns the vite and next implementations with labels", () => {
+    expect(getFramework("vite")).toBe(vite);
+    expect(getFramework("vite").id).toBe("vite");
+    expect(getFramework("vite").label).toBe("React + Vite");
+    expect(getFramework("next")).toBe(next);
+    expect(getFramework("next").id).toBe("next");
+    expect(getFramework("next").label).toBe("Next.js");
+  });
+});
+
+describe("createProject", () => {
+  it("scaffolds vite with create-vite@9.2.1 react-ts", async () => {
+    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
+
+    const result = await createProject(vite, "demo-app", projectDir, true);
+
+    expect(execMock).toHaveBeenCalledTimes(1);
+    expect(execMock).toHaveBeenCalledWith(
+      "pnpm",
+      ["create", "vite@9.2.1", "demo-app", "--template", "react-ts"],
+      { cwd: projectDir, verbose: true },
+    );
+    expect(result).toBe(joinPath(projectDir, "demo-app"));
   });
 
-  it("vite pins the exact required versions", () => {
-    expect(viteFramework.pinnedDependencies()).toEqual({
-      react: "19.3.0",
-      "react-dom": "19.3.0",
-    });
-    expect(viteFramework.pinnedDevDependencies()).toEqual({
-      typescript: "7.0.2",
-      vite: "8.3.1",
-      "@vitejs/plugin-react": "6.1.1",
-    });
-  });
+  it("scaffolds next with create-next-app@16.3.6 flags", async () => {
+    execMock.mockResolvedValue({ code: 0, stdout: "", stderr: "" });
 
-  it("next pins the exact required versions", () => {
-    expect(nextFramework.pinnedDependencies()).toEqual({
-      next: "16.3.6",
-      react: "19.3.0",
-      "react-dom": "19.3.0",
-    });
-    expect(nextFramework.pinnedDevDependencies()).toEqual({
-      typescript: "7.0.2",
-    });
-  });
+    const result = await createProject(next, "demo-app", projectDir, false);
 
-  it("vite scripts match the specification", () => {
-    expect(viteFramework.scripts()).toEqual({
+    expect(execMock).toHaveBeenCalledTimes(1);
+    expect(execMock).toHaveBeenCalledWith(
+      "pnpm",
+      [
+        "create",
+        "next-app@16.3.6",
+        "demo-app",
+        "--ts",
+        "--app",
+        "--src-dir",
+        "--import-alias",
+        "@/*",
+        "--biome",
+        "--use-pnpm",
+        "--disable-git",
+        "--yes",
+      ],
+      { cwd: projectDir, verbose: false },
+    );
+    expect(result).toBe(joinPath(projectDir, "demo-app"));
+  });
+});
+
+describe("framework contracts", () => {
+  it("exposes exact scripts for vite", () => {
+    expect(vite.scripts()).toEqual({
       dev: "vite",
       build: "tsc -b && vite build",
       typecheck: "tsc -b",
@@ -104,8 +106,8 @@ describe("frameworks", () => {
     });
   });
 
-  it("next scripts match the specification", () => {
-    expect(nextFramework.scripts()).toEqual({
+  it("exposes exact scripts for next", () => {
+    expect(next.scripts()).toEqual({
       dev: "next dev",
       build: "next build",
       start: "next start",
@@ -118,349 +120,213 @@ describe("frameworks", () => {
     });
   });
 
-  it("removes eslint and oxlint tooling", () => {
-    const patterns = [
-      ...viteFramework.removedDependencyPatterns(),
-      ...nextFramework.removedDependencyPatterns(),
-    ];
-    expect(patterns.some((p) => p.test("eslint"))).toBe(true);
-    expect(patterns.some((p) => p.test("oxlint"))).toBe(true);
-    expect(patterns.some((p) => p.test("@eslint/js"))).toBe(true);
-    expect(patterns.some((p) => p.test("globals"))).toBe(true);
-    expect(patterns.some((p) => p.test("typescript"))).toBe(false);
+  it("removes eslint, oxlint and globals dependencies on vite", () => {
+    const patterns = vite.removedDependencyPatterns();
+    const removed = (name: string) =>
+      patterns.some((pattern) => pattern.test(name));
+    for (const dep of [
+      "eslint",
+      "@eslint/js",
+      "eslint-plugin-react-hooks",
+      "@typescript-eslint/parser",
+      "oxlint",
+      "@oxlint/plugins",
+      "globals",
+    ]) {
+      expect(removed(dep), dep).toBe(true);
+    }
+    for (const dep of [
+      "react",
+      "react-dom",
+      "vite",
+      "typescript",
+      "globalize",
+      "my-globals",
+    ]) {
+      expect(removed(dep), dep).toBe(false);
+    }
   });
-});
 
-describe("dependency installation", () => {
-  it("declares the exact additional runtime dependencies", () => {
-    expect(runtimeDependencies()).toEqual({
-      zustand: "5.0.15",
-      "react-hook-form": "7.89.0",
-      zod: "4.6.5",
-      "@tanstack/react-query": "5.104.0",
+  it("removes eslint and oxlint dependencies on next", () => {
+    const patterns = next.removedDependencyPatterns();
+    const removed = (name: string) =>
+      patterns.some((pattern) => pattern.test(name));
+    for (const dep of ["eslint", "eslint-config-next", "oxlint"]) {
+      expect(removed(dep), dep).toBe(true);
+    }
+    for (const dep of ["next", "react", "globals", "typescript", "globalize"]) {
+      expect(removed(dep), dep).toBe(false);
+    }
+  });
+
+  it("exposes components.json options per framework", () => {
+    expect(vite.componentsJsonOptions()).toEqual({
+      rsc: false,
+      tailwindCssPath: "src/index.css",
+    });
+    expect(next.componentsJsonOptions()).toEqual({
+      rsc: true,
+      tailwindCssPath: "src/app/globals.css",
     });
   });
 
-  it("declares the exact dev dependencies per framework", () => {
-    const viteDev = devDependencies(viteFramework);
-    expect(viteDev.tailwindcss).toBe("4.3.3");
-    expect(viteDev["@tailwindcss/vite"]).toBe("4.3.3");
-    expect(viteDev["@tailwindcss/postcss"]).toBeUndefined();
-    expect(viteDev["tw-animate-css"]).toBe("1.4.0");
-    expect(viteDev["@biomejs/biome"]).toBe("2.5.14");
-    expect(vitestOf(viteDev)).toBe("5.0.2");
-    expect(viteDev["@testing-library/react"]).toBe("16.3.3");
-    expect(viteDev["@testing-library/dom"]).toBe("10.4.2");
-    expect(viteDev["@playwright/test"]).toBe("1.64.0");
-
-    const nextDev = devDependencies(nextFramework);
-    expect(nextDev["@tailwindcss/postcss"]).toBe("4.3.3");
-    expect(nextDev["@tailwindcss/vite"]).toBeUndefined();
-  });
-
-  it("builds pnpm commands from argument arrays", () => {
-    expect(pnpmInstallArgs()).toEqual(["install", "--no-frozen-lockfile"]);
-    expect(pnpmAddArgs({ zustand: "5.0.15" })).toEqual([
-      "add",
-      "zustand@5.0.15",
+  it("exposes framework tailwind dev dependencies", () => {
+    expect(vite.tailwindDevDependencies()).toEqual([
+      "tailwindcss",
+      "@tailwindcss/vite",
     ]);
-    expect(pnpmAddDevArgs({ vitest: "5.0.2" })).toEqual([
-      "add",
-      "-D",
-      "vitest@5.0.2",
+    expect(next.tailwindDevDependencies()).toEqual([
+      "tailwindcss",
+      "@tailwindcss/postcss",
+      "postcss",
     ]);
-  });
-
-  it("exposes the pinned pnpm version", () => {
-    expect(PNPM_VERSION).toBe("12.6.0");
-  });
-
-  it("does not include lucide-react", () => {
-    const all = { ...runtimeDependencies(), ...devDependencies(viteFramework) };
-    expect(Object.keys(all)).not.toContain("lucide-react");
   });
 });
 
-function vitestOf(deps: Record<string, string>): string | undefined {
-  return deps.vitest;
-}
+describe("configureTailwind", () => {
+  it("writes vite.config.ts and index.css for vite", async () => {
+    await vite.configureTailwind(projectDir);
 
-describe("patchPackageJson", () => {
-  it("pins versions, scripts, engines and removes eslint tooling", async () => {
-    const { mkdtemp, writeFile, readFile, rm } = await import(
-      "node:fs/promises"
+    const config = await readTextFile(joinPath(projectDir, "vite.config.ts"));
+    expect(config).toBe(viteConfig());
+    expect(config).toContain('import react from "@vitejs/plugin-react";');
+    expect(config).toContain('import tailwindcss from "@tailwindcss/vite";');
+    expect(config).toContain("plugins: [react(), tailwindcss()],");
+    expect(config).toContain(
+      '"@": fileURLToPath(new URL("./src", import.meta.url)),',
     );
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = await mkdtemp(join(tmpdir(), "raulmoracode-patch-"));
-    try {
-      await writeFile(
-        join(dir, "package.json"),
-        JSON.stringify(viteTemplatePackageJson()),
-        "utf8",
-      );
-      await patchPackageJson(
-        dir,
-        viteFramework,
-        "my-project",
-        "https://github.com/raulmoracode/my-project",
-      );
-      const patched = JSON.parse(
-        await readFile(join(dir, "package.json"), "utf8"),
-      ) as PackageJson;
+    expect(config).not.toContain("siteHead");
+    expect(config).not.toContain("config/site");
 
-      expect(patched.name).toBe("my-project");
-      expect(patched.private).toBe(true);
-      expect(patched.type).toBe("module");
-      expect(patched.version).toBe("0.1.0");
-      expect(patched.author).toEqual({
-        name: "Raul Mora",
-        url: "https://raulmoracode.com",
-      });
-      expect(patched.homepage).toBe(
-        "https://github.com/raulmoracode/my-project",
-      );
-      expect(patched.repository).toEqual({
-        type: "git",
-        url: "https://github.com/raulmoracode/my-project",
-      });
-      expect(patched.packageManager).toBe(`pnpm@${PNPM_VERSION}`);
-      expect(patched.engines).toEqual({ node: ">=24" });
-      expect(patched.scripts).toEqual({
-        ...viteFramework.scripts(),
-        prepare: "husky",
-      });
-      expect(patched.scripts?.dev).toBe("vite");
-      expect(patched.scripts?.build).toBe("tsc -b && vite build");
-      expect(patched.scripts?.typecheck).toBe("tsc -b");
-      expect(patched.scripts?.check).toBe("biome check .");
-      expect(patched.scripts?.format).toBe("biome format --write .");
-      expect(patched.scripts?.lint).toBe("biome lint .");
-      expect(patched.scripts?.test).toBe("vitest");
-
-      const dependencies = patched.dependencies ?? {};
-      expect(dependencies.react).toBe("19.3.0");
-      expect(dependencies["react-dom"]).toBe("19.3.0");
-
-      const dev = patched.devDependencies ?? {};
-      expect(dev.typescript).toBe("7.0.2");
-      expect(dev.vite).toBe("8.3.1");
-      expect(dev["@vitejs/plugin-react"]).toBe("6.1.1");
-      expect(dev["@types/react"]).toBe("19.2.18");
-      expect(dev.husky).toBe("9.1.7");
-      expect(dev["@commitlint/cli"]).toBe("21.2.3");
-      expect(dev["@commitlint/config-conventional"]).toBe("21.2.3");
-      expect(dev.oxlint).toBeUndefined();
-      expect(dev.globals).toBeUndefined();
-      expect(dev.eslint).toBeUndefined();
-
-      const raw = await readFile(join(dir, "package.json"), "utf8");
-      expect(raw).not.toMatch(/[\^~]/);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    const css = await readTextFile(joinPath(projectDir, "src", "index.css"));
+    expect(css).toBe(tailwindCss());
+    expect(css.startsWith('@import "tailwindcss";')).toBe(true);
   });
 
-  it("leaves no trace of deselected techs in scripts and dependencies", async () => {
-    const { mkdtemp, writeFile, readFile, rm } = await import(
-      "node:fs/promises"
+  it("writes globals.css and postcss.config.mjs for next", async () => {
+    await next.configureTailwind(projectDir);
+
+    const css = await readTextFile(
+      joinPath(projectDir, "src", "app", "globals.css"),
     );
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = await mkdtemp(join(tmpdir(), "raulmoracode-patch-min-"));
-    try {
-      await writeFile(
-        join(dir, "package.json"),
-        JSON.stringify(viteTemplatePackageJson()),
-        "utf8",
-      );
-      await patchPackageJson(
-        dir,
-        viteFramework,
-        "my-project",
-        "https://github.com/raulmoracode/my-project",
-        NO_TECH,
-      );
-      const patched = JSON.parse(
-        await readFile(join(dir, "package.json"), "utf8"),
-      ) as PackageJson;
+    expect(css).toBe(tailwindCss());
+    expect(css.startsWith('@import "tailwindcss";')).toBe(true);
 
-      expect(patched.scripts).toEqual({
-        dev: "vite",
-        build: "tsc -b && vite build",
-        typecheck: "tsc -b",
-      });
-      expect(patched.scripts?.prepare).toBeUndefined();
+    const postcss = await readTextFile(
+      joinPath(projectDir, "postcss.config.mjs"),
+    );
+    expect(postcss).toBe(nextPostcssConfig());
+    expect(postcss).toContain("@tailwindcss/postcss");
+    expect(await pathExists(joinPath(projectDir, "vite.config.ts"))).toBe(
+      false,
+    );
+  });
+});
 
-      const dev = patched.devDependencies ?? {};
-      expect(dev.typescript).toBe("7.0.2");
-      expect(dev.husky).toBeUndefined();
-      expect(dev["@commitlint/cli"]).toBeUndefined();
-      expect(dev.vitest).toBeUndefined();
-      expect(dev["@biomejs/biome"]).toBeUndefined();
-      expect(dev.clsx).toBeUndefined();
-      expect(dev.tailwindcss).toBeUndefined();
+describe("configureStarter", () => {
+  it("clears vite public/assets and adds the @ alias preserving tsconfig paths", async () => {
+    await writeTextFile(joinPath(projectDir, "public", "vite.svg"), "<svg/>");
+    await writeTextFile(
+      joinPath(projectDir, "public", "nested", "file.txt"),
+      "x",
+    );
+    await writeTextFile(
+      joinPath(projectDir, "src", "assets", "logo.png"),
+      "png",
+    );
+    await writeTextFile(
+      joinPath(projectDir, "src", "assets", "nested", "deep.txt"),
+      "y",
+    );
+    await writeTextFile(joinPath(projectDir, "src", "App.tsx"), "old");
+    await writeTextFile(joinPath(projectDir, "src", "App.css"), "old css");
+    await writeTextFile(
+      joinPath(projectDir, "tsconfig.app.json"),
+      `${JSON.stringify(
+        { compilerOptions: { paths: { "@custom/*": ["./custom/*"] } } },
+        null,
+        2,
+      )}\n`,
+    );
+    await writeTextFile(
+      joinPath(projectDir, "tsconfig.json"),
+      `{
+        // root project references
+        "compilerOptions": {
+          "paths": {
+            "@shared/*": ["./shared/*"]
+          }
+        }
+      }\n`,
+    );
 
-      const raw = await readFile(join(dir, "package.json"), "utf8");
-      expect(raw).not.toContain("husky");
-      expect(raw).not.toContain("commitlint");
-      expect(raw).not.toContain("vitest");
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    await vite.configureStarter(projectDir);
+
+    expect(await listDirEntries(joinPath(projectDir, "public"))).toEqual([]);
+    expect(await listDirEntries(joinPath(projectDir, "src", "assets"))).toEqual(
+      [],
+    );
+    expect(await pathExists(joinPath(projectDir, "public", "vite.svg"))).toBe(
+      false,
+    );
+    expect(await pathExists(joinPath(projectDir, "public", "nested"))).toBe(
+      false,
+    );
+    const appTsx = await readTextFile(joinPath(projectDir, "src", "App.tsx"));
+    expect(appTsx).toContain("<div>hello</div>");
+    expect(appTsx).toContain('import "./App.css";');
+    expect(await readTextFile(joinPath(projectDir, "src", "App.css"))).toBe("");
+
+    const appTsconfig = await readJsonFile<{
+      compilerOptions?: { paths?: Record<string, string[]> };
+    }>(joinPath(projectDir, "tsconfig.app.json"));
+    expect(appTsconfig.compilerOptions?.paths).toEqual({
+      "@custom/*": ["./custom/*"],
+      "@/*": ["./src/*"],
+    });
+    const rootTsconfig = await readJsonFile<{
+      compilerOptions?: { paths?: Record<string, string[]> };
+    }>(joinPath(projectDir, "tsconfig.json"));
+    expect(rootTsconfig.compilerOptions?.paths).toEqual({
+      "@shared/*": ["./shared/*"],
+      "@/*": ["./src/*"],
+    });
   });
 
-  it("keeps prepare and core scripts when only Husky is deselected", async () => {
-    const { mkdtemp, writeFile, readFile, rm } = await import(
-      "node:fs/promises"
+  it("clears next public and writes the starter pages while removing leftovers", async () => {
+    await writeTextFile(joinPath(projectDir, "public", "next.svg"), "<svg/>");
+    await writeTextFile(
+      joinPath(projectDir, "public", "nested", "file.txt"),
+      "x",
     );
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = await mkdtemp(join(tmpdir(), "raulmoracode-patch-nohusky-"));
-    try {
-      await writeFile(
-        join(dir, "package.json"),
-        JSON.stringify(viteTemplatePackageJson()),
-        "utf8",
-      );
-      await patchPackageJson(
-        dir,
-        viteFramework,
-        "my-project",
-        "https://github.com/raulmoracode/my-project",
-        { ...FULL_TECH_SELECTION, husky: false },
-      );
-      const patched = JSON.parse(
-        await readFile(join(dir, "package.json"), "utf8"),
-      ) as PackageJson;
-      expect(patched.scripts?.prepare).toBeUndefined();
-      expect(patched.scripts?.check).toBe("biome check .");
-      expect(patched.scripts?.test).toBe("vitest");
-      expect(patched.devDependencies?.husky).toBeUndefined();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-
-  it("filters runtime, dev and pinned packages by selection", () => {
-    expect(runtimeDependencies(NO_TECH)).toEqual({});
-    expect(runtimeDependencies(FULL_TECH_SELECTION).zustand).toBe("5.0.15");
-
-    const dev = devDependencies(viteFramework, NO_TECH);
-    expect(dev["@biomejs/biome"]).toBeUndefined();
-    expect(dev.vitest).toBeUndefined();
-    expect(dev.clsx).toBeUndefined();
-    expect(dev.husky).toBeUndefined();
-    expect(dev.tailwindcss).toBeUndefined();
-    expect(dev["@tailwindcss/vite"]).toBeUndefined();
-
-    const pinned = pinnedPackages(viteFramework, NO_TECH);
-    expect(pinned).not.toContain("husky@9.1.7");
-    expect(pinned).not.toContain("vitest@5.0.2");
-    expect(pinned).toContain("react@19.3.0");
-    expect(pinned).toContain("vite@8.3.1");
-  });
-
-  it("normalizePackageJson strips range prefixes added by pnpm", async () => {
-    const { mkdtemp, writeFile, readFile, rm } = await import(
-      "node:fs/promises"
+    await writeTextFile(joinPath(projectDir, "src", "app", "page.tsx"), "old");
+    await writeTextFile(
+      joinPath(projectDir, "src", "app", "page.module.css"),
+      "old css",
     );
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = await mkdtemp(join(tmpdir(), "raulmoracode-normalize-"));
-    try {
-      const pkg: PackageJson = {
-        name: "my-project",
-        dependencies: { zustand: "^5.0.15" },
-        devDependencies: { vitest: "~5.0.2" },
-      };
-      await writeFile(join(dir, "package.json"), JSON.stringify(pkg), "utf8");
-      await normalizePackageJson(dir);
-      const normalized = JSON.parse(
-        await readFile(join(dir, "package.json"), "utf8"),
-      ) as PackageJson;
-      expect(normalized.dependencies?.zustand).toBe("5.0.15");
-      expect(normalized.devDependencies?.vitest).toBe("5.0.2");
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+    await writeTextFile(joinPath(projectDir, "CLAUDE.md"), "old");
 
-  it("writes the chosen author and license, keeping the default URL", async () => {
-    const { mkdtemp, writeFile, readFile, rm } = await import(
-      "node:fs/promises"
-    );
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = await mkdtemp(join(tmpdir(), "raulmoracode-patch-author-"));
-    try {
-      await writeFile(
-        join(dir, "package.json"),
-        JSON.stringify(viteTemplatePackageJson()),
-        "utf8",
-      );
-      await patchPackageJson(
-        dir,
-        viteFramework,
-        "my-project",
-        "https://github.com/raulmoracode/my-project",
-        NO_TECH,
-        {
-          author: { name: "Jane Doe", url: "https://raulmoracode.com" },
-          license: "Apache-2.0",
-        },
-      );
-      const patched = JSON.parse(
-        await readFile(join(dir, "package.json"), "utf8"),
-      ) as PackageJson;
-      expect(patched.author).toEqual({
-        name: "Jane Doe",
-        url: "https://raulmoracode.com",
-      });
-      expect(patched.license).toBe("Apache-2.0");
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
+    await next.configureStarter(projectDir);
 
-  it("drops the license field when the project has none", async () => {
-    const { mkdtemp, writeFile, readFile, rm } = await import(
-      "node:fs/promises"
+    expect(await listDirEntries(joinPath(projectDir, "public"))).toEqual([]);
+    const page = await readTextFile(
+      joinPath(projectDir, "src", "app", "page.tsx"),
     );
-    const { tmpdir } = await import("node:os");
-    const { join } = await import("node:path");
-    const dir = await mkdtemp(join(tmpdir(), "raulmoracode-patch-nolicense-"));
-    try {
-      const template = {
-        ...viteTemplatePackageJson(),
-        license: "MIT",
-      };
-      await writeFile(
-        join(dir, "package.json"),
-        JSON.stringify(template),
-        "utf8",
-      );
-      await patchPackageJson(
-        dir,
-        viteFramework,
-        "my-project",
-        "https://github.com/raulmoracode/my-project",
-        NO_TECH,
-        {
-          author: { name: "Jane Doe", url: "https://raulmoracode.com" },
-          license: "none",
-        },
-      );
-      const patched = JSON.parse(
-        await readFile(join(dir, "package.json"), "utf8"),
-      ) as PackageJson;
-      expect(patched.license).toBeUndefined();
-      expect(patched.author).toEqual({
-        name: "Jane Doe",
-        url: "https://raulmoracode.com",
-      });
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+    expect(page).toContain("export default function Home()");
+    expect(page).toContain("<div>hello</div>");
+    expect(
+      await pathExists(joinPath(projectDir, "src", "app", "page.module.css")),
+    ).toBe(false);
+
+    const errorPage = await readTextFile(
+      joinPath(projectDir, "src", "app", "error.tsx"),
+    );
+    expect(errorPage.startsWith('"use client";\n')).toBe(true);
+    expect(errorPage).toContain("export default function ErrorPage(");
+    const notFound = await readTextFile(
+      joinPath(projectDir, "src", "app", "not-found.tsx"),
+    );
+    expect(notFound).toContain("export default function NotFound()");
+    expect(await pathExists(joinPath(projectDir, "CLAUDE.md"))).toBe(false);
   });
 });

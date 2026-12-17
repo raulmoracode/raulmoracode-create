@@ -26,12 +26,6 @@ export function biomeConfig(): string {
       },
       linter: {
         enabled: true,
-        rules: {
-          a11y: {
-            noSvgWithoutTitle: "off",
-            noAmbiguousAnchorText: "off",
-          },
-        },
       },
       // Tailwind v4 directives (@custom-variant, @theme, ...) are not
       // parseable by Biome and would fail `pnpm check`. These entry files

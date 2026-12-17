@@ -11,19 +11,7 @@ vi.mock("../src/utils/exec.js", async (importOriginal) => {
   return { ...actual, exec: execMock };
 });
 
-const FULL_TECH = [
-  "tailwind",
-  "shadcn",
-  "theme",
-  "tanstack-query",
-  "zustand",
-  "forms",
-  "biome",
-  "testing",
-  "playwright",
-  "husky",
-  "vscode",
-];
+const FULL_EXTRAS = ["shadcn", "registry", "theme"];
 
 const selectState = vi.hoisted(() => ({ calls: 0 }));
 
@@ -53,7 +41,7 @@ vi.mock("@clack/prompts", () => ({
     selectState.calls += 1;
     return selectState.calls === 1 ? "vite" : "MIT";
   }),
-  multiselect: vi.fn(async () => [...FULL_TECH]),
+  multiselect: vi.fn(async () => [...FULL_EXTRAS]),
   text: vi.fn(),
   confirm: vi.fn(async () => false),
   cancel: vi.fn(),
@@ -159,8 +147,8 @@ describe("run() failure recovery", () => {
     await run({ verbose: false });
 
     expect(exitSpy).toHaveBeenCalledWith(1);
-    // Tailwind wrote files before branding failed reading index.html…
-    // …and the recovery removed every trace of them.
+    // Tailwind and the other generators wrote files before the install
+    // failed, and recovery removed every trace of them.
     expect(existsSync(join(workDir, "half-baked"))).toBe(false);
   });
 

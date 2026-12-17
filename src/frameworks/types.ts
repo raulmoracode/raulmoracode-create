@@ -1,4 +1,3 @@
-import type { TechSelection } from "../config/tech.js";
 import type { Framework } from "../utils/validation.js";
 
 export interface PackageJson {
@@ -12,6 +11,7 @@ export interface PackageJson {
   scripts?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
+  license?: string;
   engines?: Record<string, string>;
   packageManager?: string;
   [key: string]: unknown;
@@ -22,15 +22,9 @@ export interface ProjectFramework {
   readonly label: string;
   createProject(name: string, cwd: string, verbose: boolean): Promise<string>;
   scripts(): Record<string, string>;
-  pinnedDependencies(): Record<string, string>;
-  pinnedDevDependencies(): Record<string, string>;
   removedDependencyPatterns(): RegExp[];
   componentsJsonOptions(): { rsc: boolean; tailwindCssPath: string };
+  tailwindDevDependencies(): string[];
   configureTailwind(projectDir: string): Promise<void>;
-  configureTanStackQuery(projectDir: string): Promise<void>;
-  configureBranding(projectDir: string): Promise<void>;
-  configureStarter?(
-    projectDir: string,
-    selection?: TechSelection,
-  ): Promise<void>;
+  configureStarter(projectDir: string): Promise<void>;
 }

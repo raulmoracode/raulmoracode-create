@@ -1,18 +1,22 @@
 import { editorconfigContent } from "../config/editorconfig.js";
+import { envExample } from "../config/env-example.js";
 import {
-  ensureVscodeSettingsTracked,
   mergeGitignoreEntries,
   REQUIRED_GITIGNORE_ENTRIES,
 } from "../config/gitignore.js";
-import { NODE_VERSION, nvmrcContent } from "../config/nvmrc.js";
 import { joinPath, readTextFile, writeTextFile } from "../utils/filesystem.js";
+import type { Framework } from "../utils/validation.js";
 
-export async function configureNode(projectDir: string): Promise<void> {
-  await writeTextFile(joinPath(projectDir, ".nvmrc"), nvmrcContent());
-}
+export const ENV_EXAMPLE_PATH = ".env.example";
 
-export function nodeVersion(): string {
-  return NODE_VERSION;
+export async function configureEnvExample(
+  projectDir: string,
+  frameworkId: Framework,
+): Promise<void> {
+  await writeTextFile(
+    joinPath(projectDir, ENV_EXAMPLE_PATH),
+    envExample(frameworkId),
+  );
 }
 
 export async function configureEditorconfig(projectDir: string): Promise<void> {
@@ -35,7 +39,8 @@ export async function augmentGitignore(projectDir: string): Promise<void> {
     content = "";
   }
   const merged = mergeGitignoreEntries(content) ?? content;
-  const next = ensureVscodeSettingsTracked(merged) ?? merged;
-  if (next === content) return;
-  await writeTextFile(gitignorePath, next);
+  if (merged === content) {
+    return;
+  }
+  await writeTextFile(gitignorePath, merged);
 }
