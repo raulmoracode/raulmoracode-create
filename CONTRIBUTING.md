@@ -14,7 +14,8 @@ Use pnpm exclusively (never npm or yarn) in this repository:
 
 ```bash
 pnpm install
-pnpm build      # tsc -p tsconfig.json -> dist/
+pnpm build      # tsdown -> single bundled dist/index.js
+pnpm typecheck  # tsc --noEmit
 pnpm check      # biome check . (format, lint and import order)
 pnpm format     # biome format --write .
 pnpm lint       # biome lint .
@@ -28,7 +29,7 @@ E2E_FRAMEWORK=vite pnpm test --run tests/e2e.test.ts
 E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 ```
 
-Before opening a pull request, run `pnpm check`, `pnpm lint`, `pnpm test` and `pnpm build`. If you changed scaffolding behavior, run the E2E command for both frameworks and report the real results.
+Before opening a pull request, run `pnpm check`, `pnpm lint`, `pnpm typecheck`, `pnpm test` and `pnpm build`. If you changed scaffolding behavior, run the E2E command for both frameworks and report the real results.
 
 ## Development flow
 
@@ -44,7 +45,7 @@ Before opening a pull request, run `pnpm check`, `pnpm lint`, `pnpm test` and `p
 - The title is in English and keeps the Conventional Commit prefix; the body explains the motivation, the implementation, the checks actually run with their results, and any limitations.
 - Link the issue with `Closes #<number>`.
 - All required checks (`validate`, `e2e-vite`, `e2e-next`) must pass.
-- Do not introduce a runtime dependency in the CLI without a real reason; the runtime dependencies are `@clack/prompts`, `tinyexec`, `mri` and `picocolors`.
+- Do not add a CLI dependency without a real reason. The build bundles `@clack/prompts`, `tinyexec`, `mri` and `picocolors` into `dist/index.js`; they live in `devDependencies` and the published package has no runtime dependencies.
 - Do not reintroduce version anchors or CLI-owned project metadata in generated projects: official generator pins are preserved, CLI-added packages use standard pnpm ranges, and generated projects have no forced `engines`, `packageManager` or `.nvmrc`.
 - Keep `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`, `docs/RELEASING.md` and `CHANGELOG.md` consistent with the change; document notable user-facing changes under `## [Unreleased]` in `CHANGELOG.md`.
 

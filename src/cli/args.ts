@@ -3,10 +3,25 @@ import mri from "mri";
 import pc from "picocolors";
 
 const require = createRequire(import.meta.url);
-const packageJson = require("../../package.json") as { version: string };
+
+function readVersion(): string {
+  // Source/tests resolve ../../package.json (src/cli -> repo root); the bundled
+  // dist/index.js resolves ../package.json (dist -> package root).
+  for (const candidate of ["../../package.json", "../package.json"]) {
+    try {
+      const packageJson = require(candidate) as { version?: unknown };
+      if (typeof packageJson.version === "string" && packageJson.version) {
+        return packageJson.version;
+      }
+    } catch {
+      // Try the next location.
+    }
+  }
+  throw new Error("Could not read the version from package.json");
+}
 
 /** Single source of truth: `package.json`. */
-export const VERSION: string = packageJson.version;
+export const VERSION: string = readVersion();
 
 export interface CliArgs {
   help: boolean;

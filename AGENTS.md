@@ -35,10 +35,12 @@ OpenCode.
   Engines: **Node >= 24** (`.nvmrc` = `24`).
 - Current `package.json` version: **1.5.1** (the next release is **2.0.0**;
   releases are handled in a separate release PR).
-- Minimal own stack: runtime dependencies are `@clack/prompts` (prompts),
-  `tinyexec` (external commands), `mri` (CLI flags) and `picocolors` (terminal
-  colors); `@biomejs/biome`, `typescript`, `vitest`, `@types/node` are
-  devDependencies. **Do not add CLI dependencies without a real reason.**
+- Minimal own stack: `@clack/prompts` (prompts), `tinyexec` (external
+  commands), `mri` (CLI flags) and `picocolors` (terminal colors) are
+  devDependencies bundled by `tsdown` into the single `dist/index.js`; the
+  published package has **no runtime dependencies**. `@biomejs/biome`,
+  `tsdown`, `typescript`, `vitest` and `@types/node` are devDependencies. **Do
+  not add CLI dependencies without a real reason.**
 - Versions of this repo's own dependencies are **always exact, no `^` or `~`**.
   Generated projects are different: see §6 for the no-version-anchors rule.
 - **All CLI messages and generated documentation are in English permanently**
@@ -48,7 +50,8 @@ OpenCode.
 
 ```bash
 pnpm install
-pnpm build      # tsc -p tsconfig.json → dist/ (preserves the src/index.ts shebang)
+pnpm build      # tsdown → single bundled dist/index.js (preserves the src/index.ts shebang)
+pnpm typecheck  # tsc --noEmit
 pnpm check      # biome check .     (format + lint + organize imports)
 pnpm format     # biome format --write .
 pnpm lint       # biome lint .
@@ -67,8 +70,8 @@ E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 Repository workflows:
 
 - `.github/workflows/ci.yml` on `main` pushes and pull requests: `validate`
-  (`install --frozen-lockfile`, `check`, `lint`, `test`, `build`) plus one E2E
-  job per framework (`e2e-vite`, `e2e-next`) running
+  (`install --frozen-lockfile`, `check`, `lint`, `typecheck`, `test`, `build`)
+  plus one E2E job per framework (`e2e-vite`, `e2e-next`) running
   `pnpm test --run tests/e2e.test.ts` with `E2E_FRAMEWORK`.
 - `.github/workflows/e2e-scheduled.yml` every Monday at 06:00 UTC and on manual
   `gh workflow run e2e-scheduled.yml`: both frameworks in a matrix
@@ -461,9 +464,22 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
   `xterm -e opencode <dir>` in that order; Windows tries `wt -d <dir> opencode
   <dir>`, then `cmd /c start "" cmd /k opencode "<escaped dir>"`. Failures warn
   and creation succeeds.
+- **Bundled build (`tsdown`):** `tsdown.config.ts` uses `tsdown` 0.23.10
+  (Rolldown 1.5.1) with `entry: ["src/index.ts"]`, `format: "esm"`,
+  `platform: "node"`, `target: "node24"`, `outDir: "dist"`, `clean: true`,
+  `dts: false`, `minify: true`, `fixedExtension: false` (so the file is
+  `dist/index.js`, not `.mjs`) and `deps.onlyBundle: false`. All imported
+  devDependencies (`@clack/prompts`, `tinyexec`, `mri`, `picocolors` and their
+  transitive runtime code) are bundled into one ~122 kB file (gzip ~42 kB)
+  with the shebang preserved and executable bit granted; `package.json` has no
+  `dependencies`. `pnpm build` runs `tsdown`; `pnpm typecheck` runs `tsc
+  --noEmit` because tsdown does not typecheck. CI and publish workflows run
+  `pnpm typecheck` before tests/build.
 - **Version identity:** `VERSION` in `src/cli/args.ts` is read at runtime from
-  `package.json` via `createRequire` (do not hardcode a version in source);
-  `tests/args.test.ts` and `tests/package-metadata.test.ts` enforce it.
+  `package.json` via `createRequire` (do not hardcode a version in source). It
+  tries `../../package.json` (source/tests: `src/cli` → repo root) and then
+  `../package.json` (bundled `dist/index.js` → package root). `tests/args.test.ts`
+  and `tests/package-metadata.test.ts` enforce it.
 
 ## 7. Tests
 
@@ -476,7 +492,8 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
 | `frameworks.test.ts` | framework registry/labels; scaffold commands for Vite (`create-vite@9.2.1 ... --template react-ts`) and Next (`create-next-app@16.3.6` flags); scripts; removed dependency patterns; `components.json` options; Tailwind dev dependencies; `configureTailwind`; `configureStarter` cleanup/starter files and Vite alias preservation |
 | `generators.test.ts` | each `configure*` against temp dirs: Biome + tooling cleanup and `formatProject`, changelog, CI, env example, editorconfig, gitignore merge/idempotency, executable Husky hooks + commitlint config, OpenCode, testing, Playwright per framework, shadcn/registry aliases, theme add + cleanup + alias restore, workspace excludes/fallback, `patchPackageJson` metadata/scripts/license/removals/preservation, `configureHuskyPrepare`, dependency lists, `writeProjectLicense` per license and deletion for `none`, six docs files |
 | `install.test.ts` | `installDependencies` with mocked `exec`: `install --no-frozen-lockfile` → optional `add` runtime (`clsx`, `tailwind-merge` only with shadcn) → `add -D` base tools + framework Tailwind deps (+ `tw-animate-css` only with theme), `cwd`/`verbose`, bare package names without version suffixes or duplicates, empty runtime add skipped |
-| `package-metadata.test.ts` | repo `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, `main`/`exports`, shipped files `dist`, `README.md`, `LICENSE`, `engines` node `>=24`, `packageManager` `pnpm@12.6.0`, MIT license and scripts, exact dependency pins, public npmjs publish config |
+| `package-metadata.test.ts` | repo `package.json`: name `@raulmoracode/create`, version equals runtime `VERSION`, single `raulmoracode-create` bin at `./dist/index.js`, `main`/`exports`, shipped files `dist`, `README.md`, `LICENSE`, `engines` node `>=24`, `packageManager` `pnpm@12.6.0`, MIT license and scripts (`build: tsdown`, `typecheck: tsc --noEmit`), no runtime dependencies, exact devDependency pins (`tsdown`, `@clack/prompts`, `mri`, `picocolors`, `tinyexec`), public npmjs publish config |
+| `build-config.test.ts` | `tsdown.config.ts`: single `src/index.ts` entry, ESM/node/node24, `dist`, clean, no dts, minified, `.js` extension (`fixedExtension: false`), `onlyBundle: false`; `package.json` build/typecheck scripts and exact `tsdown` devDependency with no runtime dependencies |
 | `args.test.ts` | `parseArgs` defaults/flags/combined/unknown and removed arguments ignored; `VERSION` matches `package.json` and is not hardcoded in source; help text documents only creation and options; `printHelp` writes help to stdout |
 | `prompts.test.ts` | Clack prompts with mocked `@clack/prompts`: framework options/English message/reject unknown; project name trim/validation; GitHub URL empty accepted and normalized/validated; six license choices with MIT default/reject unknown; holder prompt no default, placeholder `Your name`, blank rejected; extras options with nothing preselected and cascade notes; base-docs multiselect with all preselected, partial selection and none; both open confirmations with Yes default and English messages |
 | `flow.test.ts` | full `run()` with mocked Clack/`exec`: task titles; both confirmations collected before any opening process then VS Code + OpenCode opened; local-only run has no remote/`ls-remote`/push and no homepage/repository; license `none` skips holder prompt and omits `LICENSE`/`license`/`author`; GitHub URL adds remote/push tasks and `homepage`/`repository`; opening failures warn in English and the run still succeeds; base-docs selection writes only selected optional files and always AGENTS/README |
@@ -487,9 +504,9 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
 | `layer-invariants.test.ts` | static import scan over all `src/`: Clack only in `cli/`/`prompts/`, `node:fs` only in `utils/filesystem.ts`, `tinyexec` only in `utils/exec.ts` (and no direct `node:child_process` import), `config/` no I/O and never imports filesystem/exec, `git/` never imports Husky/Commitlint config |
 | `license.test.ts` | exact license choices and `isLicenseChoice`; `licenseField` (null for `none`); `licenseDisplayName` (`UNLICENSED` → Proprietary, `none` → None); `licenseFileContent` null for `none`, distinct texts with family markers, holder/year copyright, LF single trailing newline, GPL warranty sections and header fill |
 | `open-editors.test.ts` | pure helpers: VS Code args, POSIX shell quoting, AppleScript escaping, manual OpenCode command per platform; terminal candidates (macOS `osascript`, ordered Linux, Windows `wt`/`cmd`, unsupported `[]`); `openInVsCode` success/missing/generic warnings; `openInOpencode` success, fallback after failure, all-fail warning, unsupported-platform warning, verbose propagation |
-| `ci-workflow.test.ts` | repo `.github/workflows/ci.yml`: step order across all jobs, `main` push + PR triggers, read-only permissions, Node 24 + pnpm cache, frozen-lockfile install, `e2e-vite` and `e2e-next` jobs with `E2E_FRAMEWORK`, no force push/history rewrite |
+| `ci-workflow.test.ts` | repo `.github/workflows/ci.yml`: step order across all jobs (including `typecheck`), `main` push + PR triggers, read-only permissions, Node 24 + pnpm cache, frozen-lockfile install, `e2e-vite` and `e2e-next` jobs with `E2E_FRAMEWORK`, no force push/history rewrite |
 | `e2e-scheduled-workflow.test.ts` | `.github/workflows/e2e-scheduled.yml`: setup/E2E step order, weekly schedule + `workflow_dispatch` only, read-only permissions, `[vite, next]` matrix without fail-fast, Node 24 + pnpm cache, frozen install, E2E command with matrix `E2E_FRAMEWORK`, observe-only (no updates/pushes/secrets) |
-| `publish-workflow.test.ts` | `.github/workflows/publish.yml`: full step order; `v*` tag trigger; stable/RC tag shape; tag == `package.json` and version unpublished; CHANGELOG section gate; tagged commit on `main` with `validate`/`e2e-vite`/`e2e-next` checks green; build + test before publish; shebang/runtime version verification; tarball content/checksum checks; `latest`/`next` dist-tags; post-publish `gitHead` check; clean-install smoke (`--version`, `--help`); job summary metadata and GitHub Release; no force push/history rewrite |
+| `publish-workflow.test.ts` | `.github/workflows/publish.yml`: full step order (including `typecheck`); `v*` tag trigger; stable/RC tag shape; tag == `package.json` and version unpublished; CHANGELOG section gate; tagged commit on `main` with `validate`/`e2e-vite`/`e2e-next` checks green; build + test before publish; shebang/runtime version verification; tarball content/checksum checks; `latest`/`next` dist-tags; post-publish `gitHead` check; clean-install smoke (`--version`, `--help`); job summary metadata and GitHub Release; no force push/history rewrite |
 | `e2e.test.ts` | opt-in (`E2E_FRAMEWORK=vite` or `next`; skipped by plain `pnpm test`): full `run()` with mocked Clack and real `exec` except `git ls-remote` (empty) and `git remote add` rewritten to a local bare repo. Runs URL (all base files) and no-URL (selected base files, omitted docs/editorconfig absent) scenarios; verifies scaffold scripts/ranges (official pins preserved, no pinned base deps, no `engines`/`packageManager`), author/license/LICENSE, docs, components/aliases, hooks (executable), CI, workspace (minimumReleaseAge + excludes + registry scope, `react@`), theme CSS/cleanup, starter/error pages, `chore: initial project setup`, `.env.example`/`.opencode` tracking, `pnpm check`, `pnpm typecheck`, `vitest run`, `pnpm build`, Playwright list, and pushed bare remote (or no remote when URL empty) |
 
 Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override
@@ -514,9 +531,9 @@ when behavior changes.
    Do not reintroduce a CLI-owned project manifest or template-ownership state.
 5. Keep all CLI output and generated documentation in English.
 6. After changing code: `pnpm check`, `pnpm lint`, `pnpm test`, `pnpm build`
-   (plus the affected framework E2E via `E2E_FRAMEWORK=vite|next` if it touches
-   scaffolding, since plain `pnpm test` skips it). Do not claim something passes
-   if you did not run it.
+   (plus `pnpm typecheck` and the affected framework E2E via
+   `E2E_FRAMEWORK=vite|next` if it touches scaffolding, since plain `pnpm test`
+   skips it). Do not claim something passes if you did not run it.
 7. Keep `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`,
    `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`,
    `docs/RELEASING.md` and `CHANGELOG.md` consistent with the code and the
