@@ -7,7 +7,7 @@ rollback of the CLI package. The publish workflow and `CHANGELOG.md` enforce it.
 
 | Change | Version bump |
 | --- | --- |
-| Breaks the contract: removes commands or flags (`upgrade`, `doctor`, `--adopt`), changes the manifest or expected behavior | MAJOR |
+| Breaks the contract: removes commands or flags, changes the generated project or expected behavior | MAJOR |
 | New backward-compatible capability (option, command, optional technology, new file that does not break users) | MINOR |
 | Fixes existing behavior without adding capabilities | PATCH |
 
@@ -65,8 +65,8 @@ new version.
 4. `CHANGELOG.md` contains a `## [<version>]` section.
 5. The tagged commit is an ancestor of `main` and the required CI checks
    (`validate`, `e2e-vite`, `e2e-next`) are green on that commit.
-6. Frozen install, build and tests pass; the dist entry point keeps its shebang and
-   `VERSION`; the tarball ships `dist`, `package.json`, `README.md` and `LICENSE`;
+6. Frozen install, typecheck, build and tests pass; the dist entry point keeps its
+   shebang and `VERSION`; the tarball ships `dist`, `package.json`, `README.md` and `LICENSE`;
    the tarball SHA-256 is recorded.
 7. The package is published with `--tag latest` (stable) or `--tag next`
    (pre-release).
@@ -85,6 +85,7 @@ new version.
 #    - update version references in docs
 pnpm check
 pnpm lint
+pnpm typecheck
 pnpm test
 pnpm build
 # 2. Open the release PR, wait for green CI, merge it
@@ -132,6 +133,7 @@ For a bad pre-release, move `next` to the previous RC or to the stable release w
 - `1.5.1` is frozen as the last stable release of the 1.x line. Only critical hotfixes
   are published on 1.x.
 - The next release is `2.0.0` (breaking change: removal of `upgrade`, `doctor`,
-  `--check`, `--dry-run` and `--adopt`, and the minimal standalone scaffolder pivot).
+  `--check`, `--dry-run` and `--adopt`, and the minimal standalone scaffolder pivot
+  with selectable base files, bundled CLI and non-interactive flags).
 - The historical 1.0.0/1.0.1 incident (`1.0.0` published without a tag and
   deprecated, `1.0.1` unpublished) is recorded in `CHANGELOG.md` and is not rewritten.

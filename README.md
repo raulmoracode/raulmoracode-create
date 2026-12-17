@@ -1,6 +1,6 @@
 # @raulmoracode/create
 
-Interactive CLI that scaffolds a ready-to-publish **React + Vite** or **Next.js** project with a fixed, production-grade baseline and a few optional shadcn extras. It uses the official generators (`create-vite`, `create-next-app`), installs dependencies with pnpm, initializes Git and — only when you give a repository URL — configures the remote and pushes the initial commit.
+CLI that scaffolds a ready-to-publish **React + Vite** or **Next.js** project with a fixed, production-grade baseline and a few optional shadcn extras. It uses the official generators (`create-vite`, `create-next-app`), installs dependencies with pnpm, initializes Git and — only when you give a repository URL — configures the remote and pushes the initial commit.
 
 - **Package:** [`@raulmoracode/create`](https://www.npmjs.com/package/@raulmoracode/create) (published to npmjs)
 - **Repository:** [`raulmoracode/raulmoracode-create`](https://github.com/raulmoracode/raulmoracode-create)
@@ -48,7 +48,7 @@ The CLI is creation-only and works from any directory. Unknown arguments are ign
 
 ### AI agents (non-interactive)
 
-AI coding agents can skip all prompts with `--yes` and explicit flags. The `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog (`https://raulmoracode.github.io/raulmoracode-skills/`), not in this package.
+AI coding agents can skip all prompts with `--yes` and explicit flags. The `raulmoracode-create` Agent Skill lives in the [`raulmoracode-skills` catalog](https://raulmoracode.github.io/raulmoracode-skills/), not in this package.
 
 ```bash
 raulmoracode-create --yes --framework vite --name my-app \
@@ -83,7 +83,7 @@ The task list then runs:
 - `Creating initial commit`
 - `Pushing to GitHub` (only with a URL)
 
-Finally the CLI shows a summary (Framework, License, Holder when applicable, Local, GitHub when provided, Extras), asks **“Open the project in VS Code?”** and **“Open the project in OpenCode?”** (both default to Yes), and only after both answers have been collected does it open the selected editors. Opening failures produce a warning in English and never fail the run.
+Finally the CLI shows a summary (Framework, License, Holder when applicable, Local, GitHub when provided, Extras), then — unless `--no-open` or `--yes` — asks **“Open the project in VS Code?”** and **“Open the project in OpenCode?”** (both default to Yes), and only after both answers have been collected does it open the selected editors. Opening failures produce a warning in English and never fail the run.
 
 ### Extras
 
