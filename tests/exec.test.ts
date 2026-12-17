@@ -45,7 +45,23 @@ describe("exec", () => {
       const execError = error as ExecError;
       expect(execError.spawnError).toBeTruthy();
       expect(execError.message).toContain("raulmoracode-nonexistent-binary");
+      expect(execError.cause).toBeInstanceOf(Error);
     }
+  });
+
+  it("describes signal termination and keeps the underlying cause", () => {
+    const cause = new Error("spawn failed");
+    const error = new ExecError({
+      command: "node",
+      args: ["script.js"],
+      code: null,
+      signal: "SIGTERM",
+      stdout: "",
+      stderr: "",
+      cause,
+    });
+    expect(error.message).toContain("Terminated by signal SIGTERM");
+    expect(error.cause).toBe(cause);
   });
 
   it("supports working directories", async () => {

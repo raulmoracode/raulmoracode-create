@@ -1,5 +1,5 @@
 /**
- * Pure document templates shipped in every generated project.
+ * Pure document templates for generated projects.
  *
  * Every function returns a string ending in exactly one newline, with LF line
  * endings only. Keep the templates minimal: project-specific content is meant

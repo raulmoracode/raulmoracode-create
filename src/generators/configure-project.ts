@@ -127,15 +127,6 @@ export async function configureHuskyPrepare(projectDir: string): Promise<void> {
   await writeTextFile(packageJsonPath, `${JSON.stringify(pkg, null, 2)}\n`);
 }
 
-export async function removeToolingConfig(
-  projectDir: string,
-  relativePaths: string[],
-): Promise<void> {
-  for (const relativePath of relativePaths) {
-    await removeIfExists(joinPath(projectDir, relativePath));
-  }
-}
-
 export async function installDependencies(
   projectDir: string,
   framework: ProjectFramework,

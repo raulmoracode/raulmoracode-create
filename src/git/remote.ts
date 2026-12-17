@@ -36,11 +36,3 @@ export async function lsRemote(url: string, verbose: boolean): Promise<string> {
   const result = await exec("git", lsRemoteArgs(url), { verbose });
   return result.stdout;
 }
-
-export async function isRemoteEmpty(
-  url: string,
-  verbose: boolean,
-): Promise<boolean> {
-  const output = await lsRemote(url, verbose);
-  return output.trim() === "";
-}

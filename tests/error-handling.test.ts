@@ -133,10 +133,12 @@ describe("remote conflict detection", () => {
 });
 
 describe("preflight errors", () => {
-  it("exposes preflight failures as user-facing messages", () => {
-    const error = new PreflightError("pnpm no está instalado");
-    expect(error.message).toBe("pnpm no está instalado");
-    expect(error.name).toBe("Error");
+  it("exposes preflight failures as user-facing messages with a cause", () => {
+    const cause = new Error("underlying failure");
+    const error = new PreflightError("pnpm is not installed", { cause });
+    expect(error.message).toBe("pnpm is not installed");
+    expect(error.name).toBe("PreflightError");
+    expect(error.cause).toBe(cause);
   });
 
   it("invalid GitHub URLs are rejected before any execution", () => {
