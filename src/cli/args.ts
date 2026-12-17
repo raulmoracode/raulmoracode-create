@@ -1,4 +1,6 @@
 import { createRequire } from "node:module";
+import mri from "mri";
+import pc from "picocolors";
 
 const require = createRequire(import.meta.url);
 const packageJson = require("../../package.json") as { version: string };
@@ -12,11 +14,23 @@ export interface CliArgs {
   verbose: boolean;
 }
 
+interface ParsedArgs {
+  help?: boolean;
+  h?: boolean;
+  version?: boolean;
+  V?: boolean;
+  verbose?: boolean;
+}
+
 export function parseArgs(argv: string[]): CliArgs {
+  const parsed = mri<ParsedArgs>(argv, {
+    boolean: ["help", "h", "version", "V", "verbose"],
+    alias: { h: "help", V: "version" },
+  });
   return {
-    help: argv.includes("--help") || argv.includes("-h"),
-    version: argv.includes("--version") || argv.includes("-V"),
-    verbose: argv.includes("--verbose"),
+    help: Boolean(parsed.help),
+    version: Boolean(parsed.version),
+    verbose: Boolean(parsed.verbose),
   };
 }
 
@@ -24,15 +38,15 @@ export function helpText(): string {
   return [
     `raulmoracode-create v${VERSION} — scaffolds React + Vite / Next.js projects.`,
     "",
-    "Usage:",
+    pc.bold("Usage:"),
     "  raulmoracode-create [options]",
     "",
-    "Options:",
+    pc.bold("Options:"),
     "  --verbose        Print the output of every external command.",
     "  -h, --help       Show this help message.",
     "  -V, --version    Show the installed version.",
     "",
-    "Examples:",
+    pc.bold("Examples:"),
     "  raulmoracode-create",
     "  raulmoracode-create --verbose",
     "",

@@ -42,6 +42,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 #### Changed
 
+- **CLI internals**: flags are parsed with `mri`, external commands run through `tinyexec` in `src/utils/exec.ts`, and terminal output/help highlights use `picocolors` (four runtime dependencies total: `@clack/prompts`, `tinyexec`, `mri`, `picocolors`).
 - **Always-generated baseline** replaces the old tech presets: Tailwind CSS v4
   (`@theme inline` token mapping), Biome, Vitest + Testing Library + jsdom
   (smoke test), Playwright (Chromium config + smoke e2e + `e2e` script),

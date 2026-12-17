@@ -21,6 +21,8 @@ const PROCESS_SPECIFIERS = new Set([
 ]);
 const FILESYSTEM_MODULE = "utils/filesystem";
 const EXEC_MODULE = "utils/exec";
+const TINYEXEC = "tinyexec";
+const PROCESS_IMPORT_SPECIFIERS = new Set([...PROCESS_SPECIFIERS, TINYEXEC]);
 
 interface ModuleInfo {
   /** POSIX path relative to `src/`, without extension: `utils/exec`. */
@@ -203,7 +205,10 @@ describe("layer invariants (AGENTS.md §3)", () => {
           byPath("utils/exec") ?? emptyModule(),
           PROCESS_SPECIFIERS,
         ),
-      ).toEqual(["node:child_process"]);
+      ).toEqual([]);
+      expect(
+        matchesAny(byPath("utils/exec") ?? emptyModule(), [TINYEXEC]),
+      ).toEqual([TINYEXEC]);
       expect(matchesAny(byPath("cli/run") ?? emptyModule(), [CLACK])).toEqual([
         CLACK,
       ]);
@@ -267,27 +272,31 @@ describe("layer invariants (AGENTS.md §3)", () => {
   });
 
   describe("external processes", () => {
-    it("go through src/utils/exec.ts, the only module importing child_process", () => {
+    it("go through src/utils/exec.ts, the only module importing tinyexec or child_process", () => {
       const violations = modules
         .filter((module) => module.path !== EXEC_MODULE)
         .filter(
-          (module) => matchesAnySet(module, PROCESS_SPECIFIERS).length > 0,
+          (module) =>
+            matchesAnySet(module, PROCESS_IMPORT_SPECIFIERS).length > 0,
         )
         .map(
           (module) =>
-            `src/${module.path}.ts imports ${quote(matchesAnySet(module, PROCESS_SPECIFIERS))}`,
+            `src/${module.path}.ts imports ${quote(matchesAnySet(module, PROCESS_IMPORT_SPECIFIERS))}`,
         );
       assertNone(
         violations,
-        "All external processes go through src/utils/exec.ts.",
+        "All external processes go through src/utils/exec.ts (tinyexec); no module imports node:child_process directly.",
         "import exec from ../utils/exec.js and pass an args array, never an interpolated command.",
       );
     });
 
-    it("are really spawned by src/utils/exec.ts", () => {
+    it("are really spawned by src/utils/exec.ts through tinyexec", () => {
+      expect(
+        matchesAny(byPath(EXEC_MODULE) ?? emptyModule(), [TINYEXEC]),
+      ).toEqual([TINYEXEC]);
       expect(
         matchesAnySet(byPath(EXEC_MODULE) ?? emptyModule(), PROCESS_SPECIFIERS),
-      ).not.toHaveLength(0);
+      ).toEqual([]);
     });
   });
 
@@ -297,12 +306,12 @@ describe("layer invariants (AGENTS.md §3)", () => {
         .filter(
           (module) =>
             matchesAnySet(module, FS_SPECIFIERS).length > 0 ||
-            matchesAnySet(module, PROCESS_SPECIFIERS).length > 0,
+            matchesAnySet(module, PROCESS_IMPORT_SPECIFIERS).length > 0,
         )
         .map((module) => {
           const hits = [
             ...matchesAnySet(module, FS_SPECIFIERS),
-            ...matchesAnySet(module, PROCESS_SPECIFIERS),
+            ...matchesAnySet(module, PROCESS_IMPORT_SPECIFIERS),
           ];
           return `src/${module.path}.ts imports ${quote(hits)}`;
         });
