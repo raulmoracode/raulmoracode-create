@@ -17,7 +17,7 @@ import { envExample } from "../src/config/env-example.js";
 import { type ExtrasSelection, NO_EXTRAS } from "../src/config/extras.js";
 import { REQUIRED_GITIGNORE_ENTRIES } from "../src/config/gitignore.js";
 import { huskyCommitMsg, huskyPreCommit } from "../src/config/husky.js";
-import { LICENSE_HOLDER, licenseFileContent } from "../src/config/license.js";
+import { licenseFileContent } from "../src/config/license.js";
 import { opencodeConfigJson } from "../src/config/opencode.js";
 import {
   playwrightConfig,
@@ -626,7 +626,7 @@ describe("configureWorkspace", () => {
 describe("patchPackageJson", () => {
   const githubUrl = "https://github.com/ada/demo-app";
   const authorOptions = {
-    author: { name: "Ada Lovelace", url: "https://example.com/ada" },
+    holder: "Ada Lovelace",
     license: "MIT" as const,
   };
 
@@ -683,7 +683,7 @@ describe("patchPackageJson", () => {
     expect(pkg.type).toBe("module");
     expect(pkg.scripts).toEqual(vite.scripts());
     expect(pkg.scripts?.typecheck).toBe("tsc -b");
-    expect(pkg.author).toEqual(authorOptions.author);
+    expect(pkg.author).toBe("Ada Lovelace");
     expect(pkg.homepage).toBe(githubUrl);
     expect(pkg.repository).toEqual({ type: "git", url: githubUrl });
     expect(pkg.license).toBe("MIT");
@@ -775,7 +775,7 @@ describe("patchPackageJson", () => {
     );
 
     await patchPackageJson(projectDir, vite, "demo", githubUrl, {
-      author: authorOptions.author,
+      holder: null,
       license: "none",
     });
 
@@ -794,7 +794,7 @@ describe("patchPackageJson", () => {
       );
 
       await patchPackageJson(projectDir, vite, "demo", githubUrl, {
-        author: authorOptions.author,
+        holder: "Ada Lovelace",
         license,
       });
 
@@ -913,55 +913,51 @@ describe("dependency lists", () => {
 });
 
 describe("writeProjectLicense", () => {
-  it("uses MIT and the default holder when no options are given", async () => {
-    await writeProjectLicense(projectDir, 2030);
+  const cases = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "GPL-3.0",
+    "UNLICENSED",
+  ] as const;
 
-    const content = await readTextFile(joinPath(projectDir, "LICENSE"));
-    expect(content).toBe(
-      licenseFileContent("MIT", { holder: LICENSE_HOLDER, year: 2030 }),
-    );
-    expect(content).toContain("MIT License");
-    expect(content).toContain(`Copyright (c) 2030 ${LICENSE_HOLDER}`);
-  });
+  for (const license of cases) {
+    it(`writes ${license} with holder and year`, async () => {
+      const holder = "Ada Lovelace";
+      await writeProjectLicense(projectDir, 2031, { holder, license });
 
-  it("writes MIT, Apache-2.0 and UNLICENSED with holder and year", async () => {
-    await writeProjectLicense(projectDir, 2031, {
-      holder: "Ada Lovelace",
-      license: "MIT",
+      const content = await readTextFile(joinPath(projectDir, "LICENSE"));
+      expect(content).toBe(licenseFileContent(license, { holder, year: 2031 }));
+      expect(content).toContain(`Copyright (c) 2031 ${holder}`);
     });
-    expect(await readTextFile(joinPath(projectDir, "LICENSE"))).toBe(
-      licenseFileContent("MIT", { holder: "Ada Lovelace", year: 2031 }),
-    );
+  }
 
-    await writeProjectLicense(projectDir, 2032, {
-      holder: "Grace Hopper",
-      license: "Apache-2.0",
-    });
-    const apache = await readTextFile(joinPath(projectDir, "LICENSE"));
-    expect(apache).toBe(
-      licenseFileContent("Apache-2.0", { holder: "Grace Hopper", year: 2032 }),
-    );
-    expect(apache).toContain("Copyright (c) 2032 Grace Hopper");
-    expect(apache).toContain("Apache License");
-    expect(apache).toContain("Version 2.0");
-
-    await writeProjectLicense(projectDir, 2033, {
-      holder: "Alan Turing",
-      license: "UNLICENSED",
-    });
-    const unlicensed = await readTextFile(joinPath(projectDir, "LICENSE"));
-    expect(unlicensed).toBe(
-      licenseFileContent("UNLICENSED", { holder: "Alan Turing", year: 2033 }),
-    );
-    expect(unlicensed).toContain("All rights reserved.");
-    expect(unlicensed).toContain("Copyright (c) 2033 Alan Turing");
+  it("writes distinctive markers for each license family", async () => {
+    const markers: Array<[(typeof cases)[number], string]> = [
+      ["MIT", "MIT License"],
+      ["Apache-2.0", "Apache License"],
+      ["BSD-3-Clause", "Redistribution and use in source and binary forms"],
+      ["GPL-3.0", "GNU GENERAL PUBLIC LICENSE"],
+      ["UNLICENSED", "All rights reserved."],
+    ];
+    for (const [license, marker] of markers) {
+      await writeProjectLicense(projectDir, 2032, {
+        holder: "Grace Hopper",
+        license,
+      });
+      const content = await readTextFile(joinPath(projectDir, "LICENSE"));
+      expect(content, license).toContain(marker);
+    }
   });
 
   it("removes LICENSE when the choice is none", async () => {
     const licensePath = joinPath(projectDir, "LICENSE");
     await writeTextFile(licensePath, "old license");
 
-    await writeProjectLicense(projectDir, 2034, { license: "none" });
+    await writeProjectLicense(projectDir, 2034, {
+      license: "none",
+      holder: "",
+    });
 
     expect(await pathExists(licensePath)).toBe(false);
   });

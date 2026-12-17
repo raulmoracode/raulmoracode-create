@@ -1,77 +1,180 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const textMock = vi.hoisted(() => vi.fn());
 const selectMock = vi.hoisted(() => vi.fn());
 const multiselectMock = vi.hoisted(() => vi.fn());
+const confirmMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@clack/prompts", () => ({
   text: textMock,
   select: selectMock,
   multiselect: multiselectMock,
+  confirm: confirmMock,
   cancel: vi.fn(),
   isCancel: () => false,
 }));
 
-import {
-  DEFAULT_AUTHOR_NAME,
-  DEFAULT_AUTHOR_URL,
-  promptAuthor,
-} from "../src/prompts/author.js";
 import { promptExtras } from "../src/prompts/extras.js";
-import { promptLicense } from "../src/prompts/license.js";
+import { promptFramework } from "../src/prompts/framework.js";
+import { promptGitHubUrl } from "../src/prompts/github.js";
+import {
+  LICENSE_OPTIONS,
+  promptLicense,
+  promptLicenseHolder,
+} from "../src/prompts/license.js";
+import {
+  promptOpenInOpencode,
+  promptOpenInVscode,
+} from "../src/prompts/open.js";
+import { promptProjectName } from "../src/prompts/project.js";
 
-describe("promptAuthor", () => {
-  it("returns the typed name with the default URL", async () => {
-    textMock.mockResolvedValueOnce("Jane Doe");
-    await expect(promptAuthor()).resolves.toEqual({
-      name: "Jane Doe",
-      url: DEFAULT_AUTHOR_URL,
-    });
+beforeEach(() => {
+  textMock.mockReset();
+  selectMock.mockReset();
+  multiselectMock.mockReset();
+  confirmMock.mockReset();
+});
+
+describe("promptFramework", () => {
+  it("asks in English with React + Vite and Next.js options", async () => {
+    selectMock.mockResolvedValueOnce("next");
+    await expect(promptFramework()).resolves.toBe("next");
+    const config = selectMock.mock.calls[0]?.[0] as {
+      message: string;
+      initialValue: string;
+      options: Array<{ value: string; label: string; hint: string }>;
+    };
+    expect(config.message).toBe("Which framework do you want to use?");
+    expect(config.initialValue).toBe("vite");
+    expect(config.options).toEqual([
+      {
+        value: "vite",
+        label: "React + Vite",
+        hint: "Vite, React and TypeScript",
+      },
+      {
+        value: "next",
+        label: "Next.js",
+        hint: "App Router, React and TypeScript",
+      },
+    ]);
   });
 
-  it("trims the typed name", async () => {
-    textMock.mockResolvedValueOnce("  Jane Doe  ");
-    await expect(promptAuthor()).resolves.toEqual({
-      name: "Jane Doe",
-      url: DEFAULT_AUTHOR_URL,
-    });
+  it("rejects an unknown framework", async () => {
+    selectMock.mockResolvedValueOnce("svelte");
+    await expect(promptFramework()).rejects.toThrow(
+      "Unknown framework: svelte",
+    );
   });
+});
 
-  it("falls back to the default author when the answer is empty", async () => {
+describe("promptProjectName", () => {
+  it("returns the trimmed name and validates in English", async () => {
+    textMock.mockResolvedValueOnce("  my-project  ");
+    await expect(promptProjectName()).resolves.toBe("my-project");
+    const config = textMock.mock.calls[0]?.[0] as {
+      message: string;
+      validate: (value: string) => string | undefined;
+    };
+    expect(config.message).toBe("What is the project name?");
+    expect(config.validate("")).toBe("The project name cannot be empty.");
+    expect(config.validate("Bad Name")).toContain("lowercase letters");
+    expect(config.validate("good-name")).toBeUndefined();
+  });
+});
+
+describe("promptGitHubUrl", () => {
+  it("accepts an empty answer as no repository", async () => {
     textMock.mockResolvedValueOnce("");
-    await expect(promptAuthor()).resolves.toEqual({
-      name: DEFAULT_AUTHOR_NAME,
-      url: DEFAULT_AUTHOR_URL,
-    });
-  });
-
-  it("falls back to the default author when the answer is blank", async () => {
+    await expect(promptGitHubUrl()).resolves.toBe("");
     textMock.mockResolvedValueOnce("   ");
-    await expect(promptAuthor()).resolves.toEqual({
-      name: DEFAULT_AUTHOR_NAME,
-      url: DEFAULT_AUTHOR_URL,
-    });
+    await expect(promptGitHubUrl()).resolves.toBe("");
   });
 
-  it("falls back to the default author when no answer is given", async () => {
-    textMock.mockResolvedValueOnce(undefined as never);
-    await expect(promptAuthor()).resolves.toEqual({
-      name: DEFAULT_AUTHOR_NAME,
-      url: DEFAULT_AUTHOR_URL,
-    });
+  it("normalizes a github URL and validates it when provided", async () => {
+    textMock.mockResolvedValueOnce(
+      " https://github.com/raulmoracode/my-project.git ",
+    );
+    await expect(promptGitHubUrl()).resolves.toBe(
+      "https://github.com/raulmoracode/my-project",
+    );
+    const config = textMock.mock.calls[0]?.[0] as {
+      message: string;
+      validate: (value: string) => string | undefined;
+    };
+    expect(config.message).toBe("Where will the code be hosted? (optional)");
+    expect(config.validate("")).toBeUndefined();
+    expect(config.validate("not-a-url")).toBe("The provided URL is not valid.");
+    expect(
+      config.validate("https://github.com/raulmoracode/my-project"),
+    ).toBeUndefined();
   });
 });
 
 describe("promptLicense", () => {
-  it("returns the selected license", async () => {
+  it("lists the six English choices with MIT as default", async () => {
     selectMock.mockResolvedValueOnce("Apache-2.0");
     await expect(promptLicense()).resolves.toBe("Apache-2.0");
+    expect(LICENSE_OPTIONS).toEqual([
+      { value: "MIT", label: "MIT", hint: "Permissive, most common" },
+      {
+        value: "Apache-2.0",
+        label: "Apache-2.0",
+        hint: "Permissive, with patent grant",
+      },
+      {
+        value: "BSD-3-Clause",
+        label: "BSD-3-Clause",
+        hint: "Permissive three-clause",
+      },
+      { value: "GPL-3.0", label: "GPL-3.0", hint: "Strong copyleft" },
+      {
+        value: "UNLICENSED",
+        label: "Proprietary",
+        hint: "All rights reserved (UNLICENSED)",
+      },
+      {
+        value: "none",
+        label: "None",
+        hint: "No LICENSE file and no license field",
+      },
+    ]);
+    const config = selectMock.mock.calls[0]?.[0] as {
+      message: string;
+      initialValue: string;
+    };
+    expect(config.message).toBe("Which license do you want for the project?");
+    expect(config.initialValue).toBe("MIT");
   });
 
   it("rejects a license the CLI does not know", async () => {
     selectMock.mockResolvedValueOnce("bogus");
-    await expect(promptLicense()).rejects.toThrow(
-      "Licencia desconocida: bogus",
+    await expect(promptLicense()).rejects.toThrow("Unknown license: bogus");
+  });
+});
+
+describe("promptLicenseHolder", () => {
+  it("asks in English with no default value and requires a non-blank name", async () => {
+    textMock.mockResolvedValueOnce("  Jane Doe  ");
+    await expect(promptLicenseHolder()).resolves.toBe("Jane Doe");
+    const config = textMock.mock.calls[0]?.[0] as {
+      message: string;
+      placeholder: string;
+      initialValue?: string;
+      validate: (value: string | undefined) => string | undefined;
+    };
+    expect(config.message).toBe("Which name should appear in the license?");
+    expect(config.placeholder).toBe("Your name");
+    expect(config.initialValue).toBeUndefined();
+    expect(config.validate("")).toBe("The license holder cannot be empty.");
+    expect(config.validate("   ")).toBe("The license holder cannot be empty.");
+    expect(config.validate("Jane Doe")).toBeUndefined();
+  });
+
+  it("rejects a blank answer after the prompt", async () => {
+    textMock.mockResolvedValueOnce("   ");
+    await expect(promptLicenseHolder()).rejects.toThrow(
+      "The license holder cannot be empty.",
     );
   });
 });
@@ -115,6 +218,27 @@ describe("promptExtras", () => {
     await expect(promptExtras()).resolves.toEqual({
       selection: { shadcn: true, registry: true, theme: false },
       notes: ["The registry requires shadcn: it will be included."],
+    });
+  });
+});
+
+describe("open prompts", () => {
+  it("asks both confirmations in English with Yes as default", async () => {
+    confirmMock.mockResolvedValueOnce(true);
+    await expect(promptOpenInVscode()).resolves.toBe(true);
+    expect(confirmMock.mock.calls[0]?.[0]).toEqual({
+      message: "Open the project in VS Code?",
+      active: "Yes",
+      inactive: "No",
+      initialValue: true,
+    });
+    confirmMock.mockResolvedValueOnce(false);
+    await expect(promptOpenInOpencode()).resolves.toBe(false);
+    expect(confirmMock.mock.calls[1]?.[0]).toEqual({
+      message: "Open the project in OpenCode?",
+      active: "Yes",
+      inactive: "No",
+      initialValue: true,
     });
   });
 });

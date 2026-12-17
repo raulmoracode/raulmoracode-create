@@ -16,20 +16,31 @@ export function showWarning(message: string): void {
   log.warn(message);
 }
 
-export function showSummary(params: {
+export interface SummaryParams {
   projectName: string;
   githubUrl: string;
   frameworkLabel: string;
+  licenseLabel: string;
+  holder: string | null;
   extras: string[];
-}): void {
-  const { projectName, githubUrl, frameworkLabel, extras } = params;
-  log.success("Project created successfully!");
-  log.message(`Framework: ${frameworkLabel}`);
-  log.message(`Local:     ./${projectName}`);
-  log.message(`GitHub:    ${githubUrl}`);
-  log.message(`Extras:    ${extras.length > 0 ? extras.join(", ") : "none"}`);
+}
+
+export function showSummary(params: SummaryParams): void {
+  log.success("Project created successfully.");
+  log.message(`Framework: ${params.frameworkLabel}`);
+  log.message(`License:   ${params.licenseLabel}`);
+  if (params.holder !== null) {
+    log.message(`Holder:    ${params.holder}`);
+  }
+  log.message(`Local:     ./${params.projectName}`);
+  if (params.githubUrl.length > 0) {
+    log.message(`GitHub:    ${params.githubUrl}`);
+  }
+  log.message(
+    `Extras:    ${params.extras.length > 0 ? params.extras.join(", ") : "none"}`,
+  );
 }
 
 export function showFarewell(): void {
-  outro("Proyecto creado correctamente.\n¡Hasta pronto!");
+  outro("Happy coding!");
 }

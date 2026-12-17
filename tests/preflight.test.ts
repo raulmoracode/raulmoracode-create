@@ -124,7 +124,7 @@ describe("pnpm preflight", () => {
     ]);
     expect(commands.filter((c) => c === "pnpm --version")).toHaveLength(1);
     expect(String(errorMock.mock.calls[0]?.[0])).toContain(
-      "No se pudo acceder al repositorio",
+      "Could not access repository",
     );
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
@@ -149,7 +149,7 @@ describe("pnpm preflight", () => {
 
     expect(exitSpy).toHaveBeenCalledWith(1);
     const message = String(errorMock.mock.calls[0]?.[0]);
-    expect(message).toContain("pnpm no está instalado");
+    expect(message).toContain("pnpm is not installed");
     expect(message).toContain("https://pnpm.io/installation");
     expect(calledCommands()).toEqual(["pnpm --version"]);
     expect(selectMock).not.toHaveBeenCalled();

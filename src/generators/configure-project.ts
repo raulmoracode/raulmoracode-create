@@ -1,6 +1,5 @@
 import { type ExtrasSelection, NO_EXTRAS } from "../config/extras.js";
 import {
-  LICENSE_HOLDER,
   type LicenseChoice,
   licenseField,
   licenseFileContent,
@@ -14,20 +13,10 @@ import {
   writeTextFile,
 } from "../utils/filesystem.js";
 
-export const PROJECT_AUTHOR = {
-  name: "Raul Mora",
-  url: "https://raulmoracode.com",
-};
-
 export interface ProjectOptions {
-  author: { name: string; url: string };
   license: LicenseChoice;
+  holder: string | null;
 }
-
-export const DEFAULT_PROJECT_OPTIONS: ProjectOptions = {
-  author: { ...PROJECT_AUTHOR },
-  license: "MIT",
-};
 
 export function runtimeDependencies(extras: ExtrasSelection): string[] {
   return extras.shadcn ? ["clsx", "tailwind-merge"] : [];
@@ -80,7 +69,7 @@ export async function patchPackageJson(
   framework: ProjectFramework,
   projectName: string,
   githubUrl: string,
-  options: ProjectOptions = DEFAULT_PROJECT_OPTIONS,
+  options: ProjectOptions,
 ): Promise<void> {
   const packageJsonPath = joinPath(projectDir, "package.json");
   const pkg = await readJsonFile<PackageJson>(packageJsonPath);
@@ -89,9 +78,18 @@ export async function patchPackageJson(
   pkg.version = "0.1.0";
   pkg.private = true;
   pkg.type = "module";
-  pkg.author = { ...options.author };
-  pkg.homepage = githubUrl;
-  pkg.repository = { type: "git", url: githubUrl };
+  if (options.license !== "none" && options.holder !== null) {
+    pkg.author = options.holder;
+  } else {
+    delete pkg.author;
+  }
+  if (githubUrl.length > 0) {
+    pkg.homepage = githubUrl;
+    pkg.repository = { type: "git", url: githubUrl };
+  } else {
+    delete pkg.homepage;
+    delete pkg.repository;
+  }
   pkg.scripts = projectScripts(framework);
   delete pkg.engines;
   delete pkg.packageManager;
@@ -156,11 +154,10 @@ export async function installDependencies(
 export async function writeProjectLicense(
   projectDir: string,
   year: number,
-  options: { holder?: string; license?: LicenseChoice } = {},
+  options: { license: LicenseChoice; holder: string },
 ): Promise<void> {
-  const holder = options.holder ?? LICENSE_HOLDER;
-  const content = licenseFileContent(options.license ?? "MIT", {
-    holder,
+  const content = licenseFileContent(options.license, {
+    holder: options.holder,
     year,
   });
   const licensePath = joinPath(projectDir, "LICENSE");

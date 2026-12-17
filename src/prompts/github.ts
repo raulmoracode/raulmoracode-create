@@ -5,21 +5,22 @@ import { ensureNotCancelled } from "./cancel.js";
 export async function promptGitHubUrl(): Promise<string> {
   const url = ensureNotCancelled(
     await text({
-      message: "¿Dónde se va a alojar el código?",
+      message: "Where will the code be hosted? (optional)",
       placeholder: "https://github.com/raulmoracode/my-project",
       validate(value) {
-        if (!value) {
-          return "La URL del repositorio no puede estar vacía.";
+        if (!value?.trim()) {
+          return undefined;
         }
-        const result = validateGitHubUrl(value);
+        const result = validateGitHubUrl(value.trim());
         return result.valid ? undefined : result.error;
       },
     }),
   );
-  const trimmed = url
-    .trim()
-    .replace(/\/+$/, "")
-    .replace(/\.git$/, "");
+  const raw = (url ?? "").trim();
+  if (raw.length === 0) {
+    return "";
+  }
+  const trimmed = raw.replace(/\/+$/, "").replace(/\.git$/, "");
   const check = validateGitHubUrl(trimmed);
   if (!check.valid) {
     throw new Error(check.error);
