@@ -45,6 +45,7 @@ Before opening a pull request, run `pnpm check`, `pnpm lint`, `pnpm typecheck`, 
 - The title is in English and keeps the Conventional Commit prefix; the body explains the motivation, the implementation, the checks actually run with their results, and any limitations.
 - Link the issue with `Closes #<number>`.
 - All required checks (`validate`, `e2e-vite`, `e2e-next`) must pass.
+- `main` is protected by an active ruleset: changes require a pull request with at least one approving review (stale reviews are dismissed on push, the last push must be approved and review threads must be resolved); force pushes and branch deletion are blocked and there are no bypass actors.
 - Do not add a CLI dependency without a real reason. The build bundles `@clack/prompts`, `tinyexec`, `mri` and `picocolors` into `dist/index.js`; they live in `devDependencies` and the published package has no runtime dependencies.
 - Do not reintroduce version anchors or CLI-owned project metadata in generated projects: official generator pins are preserved, CLI-added packages use standard pnpm ranges, and generated projects have no forced `engines`, `packageManager` or `.nvmrc`.
 - Keep `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `docs/PROJECT_SPEC.md`, `docs/RELEASING.md` and `CHANGELOG.md` consistent with the change; document notable user-facing changes under `## [Unreleased]` in `CHANGELOG.md`. When CLI flags change, update `helpText()` and the `raulmoracode-create` skill in the `raulmoracode-skills` catalog.

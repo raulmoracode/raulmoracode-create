@@ -49,7 +49,7 @@ new version.
   - `CHANGELOG.md`: move `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, leave
     `Unreleased` empty, update the comparison links,
   - version references in docs.
-- After the PR is merged to `main` with CI green: create the annotated tag `vX.Y.Z`
+- After the PR is merged to `main` with the required checks green and an approving review: create the annotated tag `vX.Y.Z`
   on that commit and push it. Pushing the tag triggers
   `.github/workflows/publish.yml`. Pushing a tag and publishing require explicit
   authorization.

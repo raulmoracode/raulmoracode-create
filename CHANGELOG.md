@@ -43,6 +43,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 #### Changed
 
+- **Repository governance**: documented the active `main` ruleset requiring pull requests, one approving review (stale reviews dismissed on push, last push approved, review threads resolved) and the `validate`/`e2e-vite`/`e2e-next` checks, with force pushes and deletion blocked and no bypass actors.
 - **Error handling and cleanup**: file reads now treat only `ENOENT` as missing (other read errors propagate instead of overwriting or skipping files), wrapped errors preserve their `cause`, `PreflightError` reports its own name, signal terminations are described explicitly, and unused exports were removed.
 - **Bundled CLI build**: `tsdown` 0.23.10 (Rolldown) bundles the CLI into a single minified `dist/index.js` with the shebang preserved and zero runtime dependencies; `@clack/prompts`, `tinyexec`, `mri` and `picocolors` moved to `devDependencies` and are bundled. Added a `typecheck` script (`tsc --noEmit`) run in CI and the publish workflow, and updated `VERSION` resolution to work from both source and the bundled entry.
 - **CLI internals**: flags are parsed with `mri`, external commands run through `tinyexec` in `src/utils/exec.ts`, and terminal output/help highlights use `picocolors` (four bundled CLI libraries total: `@clack/prompts`, `tinyexec`, `mri`, `picocolors`).

@@ -84,6 +84,7 @@ Repository workflows:
   secrets). Failures notify by email; GitHub disables scheduled workflows after
   60 days without repository activity (re-enable them in the Actions tab).
 - `.github/workflows/publish.yml` on pushed `v*` tags; see §9.
+- **Branch protection:** `main` is protected by an active ruleset: changes require a pull request, at least one approving review (stale reviews dismissed on push, last push approved, review threads resolved) and the required checks (`validate`, `e2e-vite`, `e2e-next`); force pushes and branch deletion are blocked and there are no bypass actors.
 
 ## 3. Layered architecture (separation rule — DO NOT break it)
 

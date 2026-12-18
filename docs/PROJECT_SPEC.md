@@ -620,6 +620,7 @@ Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override exe
   12. verify `gitHead` on npm equals `GITHUB_SHA` (poll up to 30 times);
   13. smoke test clean install from npm: `--version` equals version and `--help` contains `Usage:`;
   14. write job summary metadata (version, tag, commit, tarball, checksum, dist-tag, result) and create GitHub Release from the changelog section (with `--prerelease` for RCs).
+- **Branch protection:** `main` is protected by an active ruleset: changes require a pull request, at least one approving review (stale reviews dismissed on push, last push approved, review threads resolved) and the required checks (`validate`, `e2e-vite`, `e2e-next`); force pushes and branch deletion are blocked and there are no bypass actors.
 - **Release policy:** [`docs/RELEASING.md`](RELEASING.md) is authoritative. Summary: SemVer derives from contract changes (MAJOR breaking, MINOR compatible additions, PATCH fixes); one coherent release per cut; `latest` stable only, `next` for `X.Y.Z-rc.N`; major releases go through `next` RC then `latest`; one version in `package.json` (source of truth for runtime `VERSION`), annotated tag `vX.Y.Z` on `main`, matching `CHANGELOG.md` section; release PR titled `chore(release): X.Y.Z` on `release/<issue>-X.Y.Z`; publish only through gated workflow; rollback by moving dist-tags, deprecating the bad version, and fixing forward — never unpublish or reuse a version. `1.5.1` is the last stable 1.x; the next release is `2.0.0`.
 
 ---
