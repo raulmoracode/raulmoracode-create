@@ -1,6 +1,6 @@
 {
   "name": "@raulmoracode/create",
-  "version": "1.5.1",
+  "version": "2.0.0",
   "description": "Creation-only CLI to scaffold standalone React + Vite and Next.js projects with TypeScript, Tailwind CSS, Biome, Vitest, Playwright, Husky + Commitlint and optional shadcn extras.",
   "keywords": [
     "raulmoracode",

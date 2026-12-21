@@ -7,9 +7,11 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-### 2.0.0 — next release (breaking)
+Nothing pending yet.
 
-#### Added
+## [2.0.0] - 2026-12-21
+
+### Added
 
 - **AI-agent friendly CLI**: non-interactive flags for every prompt (`--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder`), `--yes`/`-y` for fully prompt-free deterministic runs (defaults: `vite`, no extras, all base files, `MIT`, no GitHub, no openings; requires `--name` and `--holder` unless license `None`), and `--no-open` to skip opening prompts. Invalid flags fail fast in English. The `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog, not in the npm tarball.
 - **Selectable base files**: after the extras prompt, a second multiselect lets you choose whether to include `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md` and `.editorconfig` (all selected by default). Deselected files are not generated; `AGENTS.md`, `README.md`, `CHANGELOG.md` and `LICENSE` stay in the fixed baseline.
@@ -41,7 +43,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   Both answers are collected before anything opens; failures print an English
   warning and creation still succeeds.
 
-#### Changed
+### Changed
 
 - **Error handling and cleanup**: file reads now treat only `ENOENT` as missing (other read errors propagate instead of overwriting or skipping files), wrapped errors preserve their `cause`, `PreflightError` reports its own name, signal terminations are described explicitly, and unused exports were removed.
 - **Bundled CLI build**: `tsdown` 0.23.10 (Rolldown) bundles the CLI into a single minified `dist/index.js` with the shebang preserved and zero runtime dependencies; `@clack/prompts`, `tinyexec`, `mri` and `picocolors` moved to `devDependencies` and are bundled. Added a `typecheck` script (`tsc --noEmit`) run in CI and the publish workflow, and updated `VERSION` resolution to work from both source and the bundled entry.
@@ -96,7 +98,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   dependencies are removed. `prepare: "husky"` is added after dependencies are
   installed; `pnpm exec husky` runs after `git init`.
 
-#### Removed
+### Removed
 
 - **Commands and flags**: `upgrade` (and its `--check`/`--dry-run` and `--adopt`
   flags) and `doctor` are gone; the binary has no subcommands. The generated
@@ -114,7 +116,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   starter branding logic are removed.
 - **Spanish CLI messages** are removed; English is permanent.
 
-#### Fixed
+### Fixed
 
 - Push failures keep the completed project and print the manual retry command;
   other task failures remove the directory only when it was created by this
@@ -126,7 +128,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `pnpm --version` is probed once with no major gate; missing tools abort
   before any prompt or write.
 
-#### Migration from 1.x
+### Migration from 1.x
 
 - **`1.5.1` remains the last stable 1.x release** (only critical hotfixes on
   that line). Users who need `upgrade`, `doctor`, `--check`/`--dry-run`/`--adopt`,
@@ -638,7 +640,8 @@ no git tag, and the breaking change that removed the private registry, the
 It is deprecated in favour of 1.0.2. The install command is unchanged, so
 `npm install -g @raulmoracode/create@1.0.2` is all that is needed.
 
-[Unreleased]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/raulmoracode/raulmoracode-create/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.5.1...v2.0.0
 [1.5.1]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/raulmoracode/raulmoracode-create/compare/v1.3.0...v1.4.0

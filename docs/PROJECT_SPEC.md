@@ -10,7 +10,7 @@ Complete reference for the scaffolder: identity, layered architecture, every sou
 |---|---|
 | Repository | `raulmoracode/raulmoracode-create` (`github.com/raulmoracode/raulmoracode-create`) |
 | npm package | `@raulmoracode/create` |
-| Version in `package.json` | `1.5.1` (the next release is `2.0.0`, prepared in a later release PR) |
+| Version in `package.json` | `2.0.0` |
 | Global command (only one) | `raulmoracode-create` |
 | Compiled entry point | `./dist/index.js` (with `#!/usr/bin/env node` shebang) |
 | Publish registry | `https://registry.npmjs.org/` (npmjs) |
@@ -620,7 +620,7 @@ Mock pattern: `vi.mock("../src/utils/exec.js", ... importOriginal + override exe
   12. verify `gitHead` on npm equals `GITHUB_SHA` (poll up to 30 times);
   13. smoke test clean install from npm: `--version` equals version and `--help` contains `Usage:`;
   14. write job summary metadata (version, tag, commit, tarball, checksum, dist-tag, result) and create GitHub Release from the changelog section (with `--prerelease` for RCs).
-- **Release policy:** [`docs/RELEASING.md`](RELEASING.md) is authoritative. Summary: SemVer derives from contract changes (MAJOR breaking, MINOR compatible additions, PATCH fixes); one coherent release per cut; `latest` stable only, `next` for `X.Y.Z-rc.N`; major releases go through `next` RC then `latest`; one version in `package.json` (source of truth for runtime `VERSION`), annotated tag `vX.Y.Z` on `main`, matching `CHANGELOG.md` section; release PR titled `chore(release): X.Y.Z` on `release/<issue>-X.Y.Z`; publish only through gated workflow; rollback by moving dist-tags, deprecating the bad version, and fixing forward — never unpublish or reuse a version. `1.5.1` is the last stable 1.x; the next release is `2.0.0`.
+- **Release policy:** [`docs/RELEASING.md`](RELEASING.md) is authoritative. Summary: SemVer derives from contract changes (MAJOR breaking, MINOR compatible additions, PATCH fixes); one coherent release per cut; `latest` stable only, `next` for `X.Y.Z-rc.N`; major releases go through `next` RC then `latest`; one version in `package.json` (source of truth for runtime `VERSION`), annotated tag `vX.Y.Z` on `main`, matching `CHANGELOG.md` section; release PR titled `chore(release): X.Y.Z` on `release/<issue>-X.Y.Z`; publish only through gated workflow; rollback by moving dist-tags, deprecating the bad version, and fixing forward — never unpublish or reuse a version. `2.0.0` is the current stable release; `1.5.1` remains the last stable 1.x release for rollback.
 
 ---
 

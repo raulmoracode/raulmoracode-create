@@ -5,7 +5,7 @@ CLI that scaffolds a ready-to-publish **React + Vite** or **Next.js** project wi
 - **Package:** [`@raulmoracode/create`](https://www.npmjs.com/package/@raulmoracode/create) (published to npmjs)
 - **Repository:** [`raulmoracode/raulmoracode-create`](https://github.com/raulmoracode/raulmoracode-create)
 - **Binary:** `raulmoracode-create`
-- **Version in `package.json`:** `1.5.1` (the next release is `2.0.0`)
+- **Version in `package.json`:** `2.0.0`
 - **Language:** all CLI messages and generated documentation are in English
 
 ## Requirements
@@ -159,7 +159,7 @@ Framework specifics:
 
 ## Releases
 
-The release policy is documented in [`docs/RELEASING.md`](docs/RELEASING.md): SemVer derived from the public contract, `latest` for stable releases and `next` for release candidates, immutable version identity across `package.json`, tag and changelog, gated publishing from `v*` tags, and fix-forward rollback (never unpublish or reuse a version). `1.5.1` is the last stable 1.x release; the next release is `2.0.0`. Repository workflows: CI on `main` pushes and pull requests (validation plus one E2E job per framework), a scheduled observe-only E2E matrix every Monday at 06:00 UTC, and npm publishing on `v*` tags via `.github/workflows/publish.yml`.
+The release policy is documented in [`docs/RELEASING.md`](docs/RELEASING.md): SemVer derived from the public contract, `latest` for stable releases and `next` for release candidates, immutable version identity across `package.json`, tag and changelog, gated publishing from `v*` tags, and fix-forward rollback (never unpublish or reuse a version). `2.0.0` is the current stable release; `1.5.1` remains the last stable 1.x release for rollback. Repository workflows: CI on `main` pushes and pull requests (validation plus one E2E job per framework), a scheduled observe-only E2E matrix every Monday at 06:00 UTC, and npm publishing on `v*` tags via `.github/workflows/publish.yml`.
 
 ## Development (this repository)
 

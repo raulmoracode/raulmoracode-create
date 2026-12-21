@@ -130,10 +130,11 @@ For a bad pre-release, move `next` to the previous RC or to the stable release w
 
 ## 9. Current policy state
 
+- `2.0.0` is the current stable release: the minimal standalone scaffolder pivot
+  (breaking change: removal of `upgrade`, `doctor`, `--check`, `--dry-run` and
+  `--adopt`, English-only CLI, optional GitHub URL, required license holder,
+  opt-in shadcn extras).
 - `1.5.1` is frozen as the last stable release of the 1.x line. Only critical hotfixes
   are published on 1.x.
-- The next release is `2.0.0` (breaking change: removal of `upgrade`, `doctor`,
-  `--check`, `--dry-run` and `--adopt`, and the minimal standalone scaffolder pivot
-  with selectable base files, bundled CLI and non-interactive flags).
 - The historical 1.0.0/1.0.1 incident (`1.0.0` published without a tag and
   deprecated, `1.0.1` unpublished) is recorded in `CHANGELOG.md` and is not rewritten.
