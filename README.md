@@ -1,6 +1,6 @@
 # @raulmoracode/create
 
-Interactive CLI that scaffolds a ready-to-publish **React + Vite** or **Next.js** project with a fixed, production-grade baseline and a few optional shadcn extras. It uses the official generators (`create-vite`, `create-next-app`), installs dependencies with pnpm, initializes Git and — only when you give a repository URL — configures the remote and pushes the initial commit.
+CLI that scaffolds a ready-to-publish **React + Vite** or **Next.js** project with a fixed, production-grade baseline and a few optional shadcn extras. It uses the official generators (`create-vite`, `create-next-app`), installs dependencies with pnpm, initializes Git and — only when you give a repository URL — configures the remote and pushes the initial commit.
 
 - **Package:** [`@raulmoracode/create`](https://www.npmjs.com/package/@raulmoracode/create) (published to npmjs)
 - **Repository:** [`raulmoracode/raulmoracode-create`](https://github.com/raulmoracode/raulmoracode-create)
@@ -46,6 +46,19 @@ raulmoracode-create --version   # show the installed version (-V)
 
 The CLI is creation-only and works from any directory. Unknown arguments are ignored.
 
+### AI agents (non-interactive)
+
+AI coding agents can skip all prompts with `--yes` and explicit flags. The `raulmoracode-create` Agent Skill lives in the [`raulmoracode-skills` catalog](https://raulmoracode.github.io/raulmoracode-skills/), not in this package.
+
+```bash
+raulmoracode-create --yes --framework vite --name my-app \
+  --license MIT --holder "Jane Doe" --no-open
+```
+
+- `--yes` (`-y`): never prompt; defaults are `vite`, no GitHub URL, no extras, all base files, `MIT`, no openings. It requires `--name` and, unless `--license None`, `--holder`.
+- Agent flags: `--framework <vite|next>`, `--name <project>`, `--github <url>`, `--extras <shadcn,registry,theme|none>`, `--base-docs <ids|none>`, `--license <MIT|Apache-2.0|BSD-3-Clause|GPL-3.0|Proprietary|None>`, `--holder <name>`, `--no-open`.
+- Any supplied flag skips its prompt; remaining values still prompt unless `--yes` is used. Invalid flags fail in English before writing anything.
+
 ### Prompt flow
 
 All prompts are in English. The order is:
@@ -54,8 +67,9 @@ All prompts are in English. The order is:
 2. **Project name:** validated lowercase name; creates `./<name>` in the current directory. If that directory exists and is empty it is reused; if it has content the CLI stops and never deletes it.
 3. **GitHub repository URL (optional):** leave empty for a local-only repository, or enter `https://github.com/<owner>/<repo>`. Trailing `/` and `.git` are removed. Credentials in URLs are rejected.
 4. **Extras:** a multiselect with nothing preselected — `shadcn`, `Raulmoracode registry` and `Raulmoracode theme`. Required dependencies cascade automatically (`theme` → `registry` → `shadcn`) and the CLI logs an info note for each implied extra.
-5. **License:** `MIT` (default), `Apache-2.0`, `BSD-3-Clause`, `GPL-3.0`, `Proprietary` (`UNLICENSED`) or `None`.
-6. **License holder:** only when the license is not `None`. There is no default value: the prompt has the placeholder `Your name`, and blank answers are rejected.
+5. **Base files:** a multiselect with all options preselected — `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md` and `.editorconfig`. Deselect any file you do not want generated; `AGENTS.md`, `README.md`, `CHANGELOG.md` and `LICENSE` remain in the fixed baseline.
+6. **License:** `MIT` (default), `Apache-2.0`, `BSD-3-Clause`, `GPL-3.0`, `Proprietary` (`UNLICENSED`) or `None`.
+7. **License holder:** only when the license is not `None`. There is no default value: the prompt has the placeholder `Your name`, and blank answers are rejected.
 
 If a repository URL was provided, access is checked with `git ls-remote` before any file is generated.
 
@@ -69,7 +83,7 @@ The task list then runs:
 - `Creating initial commit`
 - `Pushing to GitHub` (only with a URL)
 
-Finally the CLI shows a summary (Framework, License, Holder when applicable, Local, GitHub when provided, Extras), asks **“Open the project in VS Code?”** and **“Open the project in OpenCode?”** (both default to Yes), and only after both answers have been collected does it open the selected editors. Opening failures produce a warning in English and never fail the run.
+Finally the CLI shows a summary (Framework, License, Holder when applicable, Local, GitHub when provided, Extras), then — unless `--no-open` or `--yes` — asks **“Open the project in VS Code?”** and **“Open the project in OpenCode?”** (both default to Yes), and only after both answers have been collected does it open the selected editors. Opening failures produce a warning in English and never fail the run.
 
 ### Extras
 
@@ -115,7 +129,7 @@ Always included:
 - **OpenCode:** `.opencode/opencode.json` pointing at the `@raulmoracode` skills catalog (`https://raulmoracode.github.io/raulmoracode-skills/`). `.gitignore` keeps `.opencode/` and `.env.example` trackable while ignoring `.env` and `.env.*`.
 - **`pnpm-workspace.yaml`:** `minimumReleaseAge: 10080` plus sorted `minimumReleaseAgeExclude` entries collected from `pnpm list --depth Infinity --json` after installation (plus `@raulmoracode/*` when the registry extra is selected).
 - **`pnpm-lock.yaml`** (the official generator pins and pnpm-added ranges are kept; no exact-pin normalization is applied).
-- **English project docs:** a short `README.md` (title, optional repository link, stack line, requirements, quick start, scripts table, Playwright browser note), a template `AGENTS.md` notice pointing at `@raulmoracode/create` and `.opencode/opencode.json`, plus minimal template `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and `ARCHITECTURE.md`.
+- **English project docs:** a short `README.md` (title, optional repository link, stack line, requirements, quick start, scripts table, Playwright browser note) and a template `AGENTS.md` notice pointing at `@raulmoracode/create` and `.opencode/opencode.json` are always written. `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md` and `.editorconfig` are generated only when selected in the base-files prompt (all selected by default).
 - **`CHANGELOG.md`:** Keep a Changelog skeleton with `## [Unreleased]`.
 - **`LICENSE`:** per the selected license and holder (unless `None`).
 - **`.github/workflows/ci.yml`:** Node 24, pnpm 12.6.0, frozen install, `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm build`, Playwright Chromium install and `pnpm e2e` on pushes and pull requests.
@@ -145,13 +159,14 @@ Framework specifics:
 
 ## Releases
 
-The release policy is documented in [`docs/RELEASING.md`](docs/RELEASING.md): SemVer derived from the public contract, `latest` for stable releases and `next` for release candidates, immutable version identity across `package.json`, tag and changelog, gated publishing from `v*` tags, and fix-forward rollback (never unpublish or reuse a version). `1.5.1` is the last stable 1.x release; the next release is `2.0.0`. Repository workflows: CI on `main` pushes and pull requests (validation plus one E2E job per framework), a scheduled observe-only E2E matrix every Monday at 06:00 UTC, and npm publishing on `v*` tags via `.github/workflows/publish.yml`.
+The release policy is documented in [`docs/RELEASING.md`](docs/RELEASING.md): SemVer derived from the public contract, `latest` for stable releases and `next` for release candidates, immutable version identity across `package.json`, tag and changelog, gated publishing from `v*` tags, and fix-forward rollback (never unpublish or reuse a version). `2.0.0` is the current stable release; `1.5.1` remains the last stable 1.x release for rollback. Repository workflows: CI on `main` pushes and pull requests (validation plus one E2E job per framework), a scheduled observe-only E2E matrix every Monday at 06:00 UTC, and npm publishing on `v*` tags via `.github/workflows/publish.yml`.
 
 ## Development (this repository)
 
 ```bash
 pnpm install
-pnpm build       # tsc -p tsconfig.json -> dist/
+pnpm build       # tsdown -> single bundled dist/index.js
+pnpm typecheck   # tsc --noEmit
 pnpm check       # biome check .
 pnpm format      # biome format --write .
 pnpm lint        # biome lint .
@@ -165,7 +180,7 @@ E2E_FRAMEWORK=vite pnpm test --run tests/e2e.test.ts
 E2E_FRAMEWORK=next pnpm test --run tests/e2e.test.ts
 ```
 
-The source is organized by layer: `src/cli/` (orchestration and Clack output), `src/prompts/` (interaction), `src/frameworks/` (Vite/Next differences), `src/generators/` (project configuration steps), `src/config/` (pure templates), `src/git/` (Git arg builders and wrappers) and `src/utils/` (`exec`, `filesystem`, `validation`). See [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and [`AGENTS.md`](AGENTS.md) for the full reference. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the codebase map, [`CONTRIBUTING.md`](CONTRIBUTING.md) for the development workflow, [`SECURITY.md`](SECURITY.md) to report vulnerabilities privately, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community expectations.
+The CLI is bundled into a single minified `dist/index.js` with tsdown (Rolldown); the published package has no runtime dependencies because the prompt, command, flag and color libraries are bundled at build time. The source is organized by layer: `src/cli/` (orchestration and Clack output), `src/prompts/` (interaction), `src/frameworks/` (Vite/Next differences), `src/generators/` (project configuration steps), `src/config/` (pure templates), `src/git/` (Git arg builders and wrappers) and `src/utils/` (`exec`, `filesystem`, `validation`). See [`docs/PROJECT_SPEC.md`](docs/PROJECT_SPEC.md) and [`AGENTS.md`](AGENTS.md) for the full reference. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the codebase map, [`CONTRIBUTING.md`](CONTRIBUTING.md) for the development workflow, [`SECURITY.md`](SECURITY.md) to report vulnerabilities privately, and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) for community expectations.
 
 ## License
 

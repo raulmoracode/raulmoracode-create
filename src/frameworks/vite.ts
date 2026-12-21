@@ -5,7 +5,7 @@ import {
   joinPath,
   listDirEntries,
   parseJsonc,
-  readTextFile,
+  readTextFileIfExists,
   removeIfExists,
   writeTextFile,
 } from "../utils/filesystem.js";
@@ -27,10 +27,8 @@ const VITE_APP_TSX = [
 async function ensurePathAlias(projectDir: string): Promise<void> {
   for (const file of ["tsconfig.app.json", "tsconfig.json"]) {
     const tsconfigPath = joinPath(projectDir, file);
-    let raw: string | null = null;
-    try {
-      raw = await readTextFile(tsconfigPath);
-    } catch {
+    const raw = await readTextFileIfExists(tsconfigPath);
+    if (raw === null) {
       continue;
     }
     const tsconfig = parseJsonc<{

@@ -9,10 +9,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 Nothing pending yet.
 
-## [2.0.0] - 2026-12-17
+## [2.0.0] - 2026-12-21
 
 ### Added
 
+- **AI-agent friendly CLI**: non-interactive flags for every prompt (`--framework`, `--name`, `--github`, `--extras`, `--base-docs`, `--license`, `--holder`), `--yes`/`-y` for fully prompt-free deterministic runs (defaults: `vite`, no extras, all base files, `MIT`, no GitHub, no openings; requires `--name` and `--holder` unless license `None`), and `--no-open` to skip opening prompts. Invalid flags fail fast in English. The `raulmoracode-create` Agent Skill lives in the `raulmoracode-skills` catalog, not in the npm tarball.
+- **Selectable base files**: after the extras prompt, a second multiselect lets you choose whether to include `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ARCHITECTURE.md` and `.editorconfig` (all selected by default). Deselected files are not generated; `AGENTS.md`, `README.md`, `CHANGELOG.md` and `LICENSE` stay in the fixed baseline.
 - **License selection with a required holder prompt**: after the extras
   multiselect the CLI asks for `MIT` (default), `Apache-2.0`, `BSD-3-Clause`,
   `GPL-3.0`, `Proprietary` (`UNLICENSED`) or `None`. When a license is chosen,
@@ -35,29 +37,34 @@ Nothing pending yet.
   adds the `@raulmoracode` registry, `@components/*`/`@lib/*`/`@hooks/*`
   aliases and the `@raulmoracode/*` workspace age exclusion.
 - **Opening the project in VS Code and OpenCode**: after the summary, two
-  English confirmations (default Yes) ask whether to open the project in
-  VS Code (`code -n <dir>`) and in OpenCode (a new terminal window running
-  `opencode <dir>` on macOS, Linux or Windows). Both answers are collected
-  before anything opens; failures print an English warning and creation still
-  succeeds.
+  English confirmations (default Yes; skipped by `--no-open` or `--yes`) ask
+  whether to open the project in VS Code (`code -n <dir>`) and in OpenCode (a
+  new terminal window running `opencode <dir>` on macOS, Linux or Windows).
+  Both answers are collected before anything opens; failures print an English
+  warning and creation still succeeds.
 
 ### Changed
 
-- **Always-generated baseline** replaces the old tech presets: Tailwind CSS v4
+- **Error handling and cleanup**: file reads now treat only `ENOENT` as missing (other read errors propagate instead of overwriting or skipping files), wrapped errors preserve their `cause`, `PreflightError` reports its own name, signal terminations are described explicitly, and unused exports were removed.
+- **Bundled CLI build**: `tsdown` 0.23.10 (Rolldown) bundles the CLI into a single minified `dist/index.js` with the shebang preserved and zero runtime dependencies; `@clack/prompts`, `tinyexec`, `mri` and `picocolors` moved to `devDependencies` and are bundled. Added a `typecheck` script (`tsc --noEmit`) run in CI and the publish workflow, and updated `VERSION` resolution to work from both source and the bundled entry.
+- **CLI internals**: flags are parsed with `mri`, external commands run through `tinyexec` in `src/utils/exec.ts`, and terminal output/help highlights use `picocolors` (four bundled CLI libraries total: `@clack/prompts`, `tinyexec`, `mri`, `picocolors`).
+- **Baseline** replaces the old tech presets: Tailwind CSS v4
   (`@theme inline` token mapping), Biome, Vitest + Testing Library + jsdom
   (smoke test), Playwright (Chromium config + smoke e2e + `e2e` script),
   Husky + Commitlint (`pre-commit`, `commit-msg`, `commitlint.config.ts`,
   `prepare: husky` added after installs), `.opencode/opencode.json` skills
-  catalog, `.env.example`, `.editorconfig`, English project docs (`AGENTS.md`
-  notice, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`,
-  `ARCHITECTURE.md`, `README.md`), `CHANGELOG.md`, `LICENSE`,
-  `.github/workflows/ci.yml` (check, `typecheck`, test, build, Playwright
-  Chromium install, e2e) and `typecheck` scripts (`tsc -b` on Vite,
-  `next typegen && tsc --noEmit` on Next.js).
+  catalog, `.env.example`, English project docs (`AGENTS.md` notice and
+  `README.md` always; `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`,
+  `ARCHITECTURE.md` and `.editorconfig` selectable in the base-files prompt, all
+  selected by default), `CHANGELOG.md`, `LICENSE`, `.github/workflows/ci.yml`
+  (check, `typecheck`, test, build, Playwright Chromium install, e2e) and
+  `typecheck` scripts (`tsc -b` on Vite, `next typegen && tsc --noEmit` on
+  Next.js).
 - **Creation-only English CLI**: `raulmoracode-create` only scaffolds new
   projects. Help text, prompts, errors, warnings, summary and all generated
-  documentation are in English permanently. Flags are `--verbose`, `-h`/`--help`
-  and `-V`/`--version`; `VERSION` is derived at runtime from `package.json`.
+  documentation are in English permanently. Core flags are `--verbose`,
+  `-h`/`--help` and `-V`/`--version` (agent flags are listed above); `VERSION` is
+  derived at runtime from `package.json`.
 - **Preflights**: Node >= 24, pnpm available in `PATH` (no pnpm major gate),
   Git available and a configured Git identity (`user.name`/`user.email`). No
   GitHub CLI or token preflight.
@@ -71,8 +78,8 @@ Nothing pending yet.
   from `pnpm list --depth Infinity --json` (plus `@raulmoracode/*` only with the
   registry extra).
 - **Prompt order**: framework → project name → optional GitHub URL → extras
-  multiselect → license → license holder. Summary fields: Framework, License,
-  Holder, Local, GitHub (when provided), Extras.
+  multiselect → base files multiselect → license → license holder. Summary
+  fields: Framework, License, Holder, Local, GitHub (when provided), Extras.
 - **Task list**: `Creating project`, `Installing dependencies`,
   `Configuring workspace`, `Initializing Git`, optional `Configuring remote`,
   `Creating initial commit`, optional `Pushing to GitHub`.

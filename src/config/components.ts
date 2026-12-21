@@ -1,8 +1,6 @@
 export const RAULMORACODE_REGISTRY_NAME = "@raulmoracode";
 export const RAULMORACODE_REGISTRY_URL =
   "https://registry.raulmoracode.com/r/{name}.json";
-export const RAULMORACODE_REGISTRY_CATALOG_URL =
-  "https://registry.raulmoracode.com";
 /** Pinned shadcn CLI used when applying the registry theme. */
 export const SHADCN_VERSION = "4.21.0";
 

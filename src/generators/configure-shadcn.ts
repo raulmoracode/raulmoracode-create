@@ -8,7 +8,7 @@ import type { ProjectFramework } from "../frameworks/types.js";
 import {
   joinPath,
   parseJsonc,
-  readTextFile,
+  readTextFileIfExists,
   writeTextFile,
 } from "../utils/filesystem.js";
 
@@ -21,10 +21,8 @@ const TSCONFIG_FILES = ["tsconfig.app.json", "tsconfig.json"];
 export async function ensureRegistryAliases(projectDir: string): Promise<void> {
   for (const file of TSCONFIG_FILES) {
     const tsconfigPath = joinPath(projectDir, file);
-    let raw: string | null = null;
-    try {
-      raw = await readTextFile(tsconfigPath);
-    } catch {
+    const raw = await readTextFileIfExists(tsconfigPath);
+    if (raw === null) {
       continue;
     }
     const tsconfig = parseJsonc<{

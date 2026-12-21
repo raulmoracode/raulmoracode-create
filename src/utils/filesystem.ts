@@ -53,6 +53,24 @@ export async function readTextFile(path: string): Promise<string> {
   return readFile(path, "utf8");
 }
 
+/**
+ * Reads a UTF-8 file when it exists. Only `ENOENT` is treated as missing
+ * (`null`); permission, directory and other read errors propagate so callers
+ * never mistake a failed read for an absent file.
+ */
+export async function readTextFileIfExists(
+  path: string,
+): Promise<string | null> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      return null;
+    }
+    throw error;
+  }
+}
+
 export async function readJsonFile<T>(path: string): Promise<T> {
   return JSON.parse(await readFile(path, "utf8")) as T;
 }

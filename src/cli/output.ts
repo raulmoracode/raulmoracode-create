@@ -1,19 +1,12 @@
-import { intro, log, outro } from "@clack/prompts";
-
-export function showIntro(): void {
-  intro("Raulmoracode Create");
-}
+import { log, outro } from "@clack/prompts";
+import pc from "picocolors";
 
 export function showInfo(message: string): void {
-  log.info(message);
-}
-
-export function showError(message: string): void {
-  log.error(message);
+  log.info(pc.cyan(message));
 }
 
 export function showWarning(message: string): void {
-  log.warn(message);
+  log.warn(pc.yellow(message));
 }
 
 export interface SummaryParams {
@@ -27,20 +20,20 @@ export interface SummaryParams {
 
 export function showSummary(params: SummaryParams): void {
   log.success("Project created successfully.");
-  log.message(`Framework: ${params.frameworkLabel}`);
-  log.message(`License:   ${params.licenseLabel}`);
+  log.message(`${pc.bold("Framework:")} ${params.frameworkLabel}`);
+  log.message(`${pc.bold("License:")}   ${params.licenseLabel}`);
   if (params.holder !== null) {
-    log.message(`Holder:    ${params.holder}`);
+    log.message(`${pc.bold("Holder:")}    ${params.holder}`);
   }
-  log.message(`Local:     ./${params.projectName}`);
+  log.message(`${pc.bold("Local:")}     ./${params.projectName}`);
   if (params.githubUrl.length > 0) {
-    log.message(`GitHub:    ${params.githubUrl}`);
+    log.message(`${pc.bold("GitHub:")}    ${params.githubUrl}`);
   }
   log.message(
-    `Extras:    ${params.extras.length > 0 ? params.extras.join(", ") : "none"}`,
+    `${pc.bold("Extras:")}    ${params.extras.length > 0 ? params.extras.join(", ") : "none"}`,
   );
 }
 
 export function showFarewell(): void {
-  outro("Happy coding!");
+  outro(pc.green("Happy coding!"));
 }

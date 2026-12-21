@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -139,5 +140,28 @@ describe("configureDocs", () => {
         content,
       );
     }
+  });
+});
+
+describe("configureDocs selection", () => {
+  it("writes only the selected optional docs and always writes AGENTS/README", async () => {
+    const projectDir = await makeTempDir();
+    await configureDocs(projectDir, {
+      ...readmeOptions,
+      baseDocs: {
+        codeOfConduct: false,
+        contributing: true,
+        security: false,
+        architecture: false,
+        editorconfig: true,
+      },
+    });
+
+    expect(existsSync(join(projectDir, "AGENTS.md"))).toBe(true);
+    expect(existsSync(join(projectDir, "README.md"))).toBe(true);
+    expect(existsSync(join(projectDir, "CONTRIBUTING.md"))).toBe(true);
+    expect(existsSync(join(projectDir, "CODE_OF_CONDUCT.md"))).toBe(false);
+    expect(existsSync(join(projectDir, "SECURITY.md"))).toBe(false);
+    expect(existsSync(join(projectDir, "ARCHITECTURE.md"))).toBe(false);
   });
 });

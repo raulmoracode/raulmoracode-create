@@ -41,7 +41,18 @@ vi.mock("@clack/prompts", () => ({
     selectState.calls += 1;
     return selectState.calls === 1 ? "vite" : "MIT";
   }),
-  multiselect: vi.fn(async () => [...FULL_EXTRAS]),
+  multiselect: vi.fn(async (options?: { message?: string }) => {
+    if (options?.message?.includes("base files")) {
+      return [
+        "codeOfConduct",
+        "contributing",
+        "security",
+        "architecture",
+        "editorconfig",
+      ];
+    }
+    return [...FULL_EXTRAS];
+  }),
   text: vi.fn(),
   confirm: vi.fn(async () => false),
   cancel: vi.fn(),

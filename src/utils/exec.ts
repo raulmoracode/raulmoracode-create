@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { x } from "tinyexec";
 
 export interface ExecOptions {
   cwd?: string;
@@ -29,14 +29,17 @@ export class ExecError extends Error {
     stdout: string;
     stderr: string;
     spawnError?: string;
+    cause?: unknown;
   }) {
     const label = `${params.command} ${params.args.join(" ")}`.trim();
     const detail = params.spawnError
       ? `Failed to spawn "${params.command}": ${params.spawnError}`
       : params.stderr.trim() ||
         params.stdout.trim() ||
-        `Exited with code ${params.code}`;
-    super(`Command failed: ${label}\n${detail}`);
+        (params.signal
+          ? `Terminated by signal ${params.signal}`
+          : `Exited with code ${params.code}`);
+    super(`Command failed: ${label}\n${detail}`, { cause: params.cause });
     this.name = "ExecError";
     this.command = params.command;
     this.args = params.args;
@@ -72,66 +75,51 @@ export async function exec(
   options: ExecOptions = {},
 ): Promise<ExecResult> {
   const resolved = resolveExecutable(command);
-  return new Promise<ExecResult>((resolve, reject) => {
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = spawn(resolved, args, {
-        cwd: options.cwd,
-        env: options.env ?? process.env,
+  try {
+    const proc = x(resolved, args, {
+      throwOnError: false,
+      nodePath: false,
+      nodeOptions: {
         stdio: ["ignore", "pipe", "pipe"],
+        ...(options.cwd !== undefined ? { cwd: options.cwd } : {}),
+        ...(options.env !== undefined ? { env: options.env } : {}),
+      },
+    });
+    if (options.verbose) {
+      proc.process?.stdout?.on("data", (chunk: Buffer | string) => {
+        process.stdout.write(chunk);
       });
-    } catch (error) {
-      reject(
-        new ExecError({
-          command,
-          args,
-          code: null,
-          signal: null,
-          stdout: "",
-          stderr: "",
-          spawnError: error instanceof Error ? error.message : String(error),
-        }),
-      );
-      return;
+      proc.process?.stderr?.on("data", (chunk: Buffer | string) => {
+        process.stderr.write(chunk);
+      });
     }
-
-    let stdout = "";
-    let stderr = "";
-    let settled = false;
-
-    child.stdout?.on("data", (chunk: Buffer | string) => {
-      const text = chunk.toString();
-      stdout += text;
-      if (options.verbose) process.stdout.write(text);
+    const result = await proc;
+    const signal = proc.signalCode ?? null;
+    const code = result.exitCode ?? null;
+    if (code === 0 && signal === null) {
+      return { code: 0, stdout: result.stdout, stderr: result.stderr };
+    }
+    throw new ExecError({
+      command,
+      args,
+      code,
+      signal,
+      stdout: result.stdout,
+      stderr: result.stderr,
     });
-    child.stderr?.on("data", (chunk: Buffer | string) => {
-      const text = chunk.toString();
-      stderr += text;
-      if (options.verbose) process.stderr.write(text);
+  } catch (error) {
+    if (error instanceof ExecError) {
+      throw error;
+    }
+    throw new ExecError({
+      command,
+      args,
+      code: null,
+      signal: null,
+      stdout: "",
+      stderr: "",
+      spawnError: error instanceof Error ? error.message : String(error),
+      cause: error,
     });
-    child.on("error", (error: Error) => {
-      if (settled) return;
-      settled = true;
-      reject(
-        new ExecError({
-          command,
-          args,
-          code: null,
-          signal: null,
-          stdout,
-          stderr,
-          spawnError: error.message,
-        }),
-      );
-    });
-    child.on("close", (code, signal) => {
-      if (settled) return;
-      settled = true;
-      if (code === 0) {
-        resolve({ code, stdout, stderr });
-      } else {
-        reject(new ExecError({ command, args, code, signal, stdout, stderr }));
-      }
-    });
-  });
+  }
 }

@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
   answers: [] as string[],
   selectAnswers: [] as string[],
   extras: [] as string[],
+  baseDocs: [] as string[],
   confirmAnswers: [] as boolean[],
   confirmCalls: [] as string[][],
   taskTitles: [] as string[],
@@ -52,7 +53,12 @@ vi.mock("@clack/prompts", () => ({
     },
   ),
   select: vi.fn(async () => state.selectAnswers.shift() ?? "MIT"),
-  multiselect: vi.fn(async () => [...state.extras]),
+  multiselect: vi.fn(async (options?: { message?: string }) => {
+    if (options?.message?.includes("base files")) {
+      return [...state.baseDocs];
+    }
+    return [...state.extras];
+  }),
   text: vi.fn(async () => state.answers.shift() ?? ""),
   confirm: vi.fn(async () => {
     state.confirmCalls.push(
@@ -69,9 +75,13 @@ vi.mock("@clack/prompts", () => ({
 import {
   log,
   confirm as promptConfirm,
+  multiselect as promptMultiselect,
+  select as promptSelect,
   text as promptText,
 } from "@clack/prompts";
+import { parseArgs } from "../src/cli/args.js";
 import { run } from "../src/cli/run.js";
+import { BASE_DOC_IDS } from "../src/config/base-docs.js";
 import { ExecError } from "../src/utils/exec.js";
 
 const OPEN_COMMANDS = new Set([
@@ -93,6 +103,10 @@ let workDir = "";
 let exitSpy: ReturnType<typeof vi.spyOn>;
 
 const textMock = promptText as unknown as ReturnType<typeof vi.fn>;
+const selectMock = promptSelect as unknown as ReturnType<typeof vi.fn>;
+const multiselectMock = promptMultiselect as unknown as ReturnType<
+  typeof vi.fn
+>;
 const confirmMock = promptConfirm as unknown as ReturnType<typeof vi.fn>;
 const warnMock = log.warn as unknown as ReturnType<typeof vi.fn>;
 const errorMock = log.error as unknown as ReturnType<typeof vi.fn>;
@@ -163,11 +177,13 @@ function setupScenario(options: {
   answers: string[];
   selectAnswers: string[];
   extras?: string[];
+  baseDocs?: string[];
   confirmAnswers: boolean[];
 }): void {
   state.answers = [...options.answers];
   state.selectAnswers = [...options.selectAnswers];
   state.extras = [...(options.extras ?? [])];
+  state.baseDocs = [...(options.baseDocs ?? BASE_DOC_IDS)];
   state.confirmAnswers = [...options.confirmAnswers];
   state.confirmCalls = [];
   state.taskTitles = [];
@@ -176,6 +192,8 @@ function setupScenario(options: {
 beforeEach(async () => {
   execMock.mockReset();
   textMock.mockClear();
+  selectMock.mockClear();
+  multiselectMock.mockClear();
   confirmMock.mockClear();
   warnMock.mockClear();
   errorMock.mockClear();
@@ -398,6 +416,230 @@ describe("run() flow", () => {
             warning.includes("opencode"),
         ),
       ).toBe(true);
+    },
+  );
+});
+
+describe("run() base docs selection", () => {
+  itNode24(
+    "writes only the selected optional base files and always writes AGENTS and README",
+    async () => {
+      setupScenario({
+        answers: ["demo-docs", "", "Jane Doe"],
+        selectAnswers: ["vite", "MIT"],
+        baseDocs: ["contributing", "editorconfig"],
+        confirmAnswers: [false, false],
+      });
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+
+      await run({ verbose: false });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      const projectDir = resolve(workDir, "demo-docs");
+      expect(existsSync(join(projectDir, "AGENTS.md"))).toBe(true);
+      expect(existsSync(join(projectDir, "README.md"))).toBe(true);
+      expect(existsSync(join(projectDir, "CONTRIBUTING.md"))).toBe(true);
+      expect(existsSync(join(projectDir, ".editorconfig"))).toBe(true);
+      expect(existsSync(join(projectDir, "CODE_OF_CONDUCT.md"))).toBe(false);
+      expect(existsSync(join(projectDir, "SECURITY.md"))).toBe(false);
+      expect(existsSync(join(projectDir, "ARCHITECTURE.md"))).toBe(false);
+    },
+  );
+});
+
+describe("run() agent / non-interactive mode", () => {
+  itNode24(
+    "runs --yes with flags and defaults without calling any prompt",
+    async () => {
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+      const args = parseArgs([
+        "--yes",
+        "--name",
+        "agent-app",
+        "--framework",
+        "vite",
+        "--license",
+        "MIT",
+        "--holder",
+        "Agent Bot",
+        "--extras",
+        "shadcn",
+        "--base-docs",
+        "contributing,editorconfig",
+      ]);
+
+      await run({ verbose: false, cli: args });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      expect(errorMock).not.toHaveBeenCalled();
+      expect(textMock).not.toHaveBeenCalled();
+      expect(selectMock).not.toHaveBeenCalled();
+      expect(multiselectMock).not.toHaveBeenCalled();
+      expect(confirmMock).not.toHaveBeenCalled();
+
+      const projectDir = resolve(workDir, "agent-app");
+      const pkg = JSON.parse(
+        await readFile(join(projectDir, "package.json"), "utf8"),
+      ) as Record<string, unknown>;
+      expect(pkg.author).toBe("Agent Bot");
+      expect(pkg.license).toBe("MIT");
+      expect(existsSync(join(projectDir, "LICENSE"))).toBe(true);
+      expect(existsSync(join(projectDir, "components.json"))).toBe(true);
+      expect(existsSync(join(projectDir, "AGENTS.md"))).toBe(true);
+      expect(existsSync(join(projectDir, "README.md"))).toBe(true);
+      expect(existsSync(join(projectDir, "CONTRIBUTING.md"))).toBe(true);
+      expect(existsSync(join(projectDir, ".editorconfig"))).toBe(true);
+      expect(existsSync(join(projectDir, "CODE_OF_CONDUCT.md"))).toBe(false);
+      expect(existsSync(join(projectDir, "SECURITY.md"))).toBe(false);
+      expect(existsSync(join(projectDir, "ARCHITECTURE.md"))).toBe(false);
+      expect(
+        calledCommands().some(([command]) => OPEN_COMMANDS.has(command)),
+      ).toBe(false);
+    },
+  );
+
+  itNode24(
+    "--yes defaults to vite, no extras, all base docs, MIT and skips openings when given name and holder",
+    async () => {
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+      await run({
+        verbose: false,
+        cli: parseArgs([
+          "--yes",
+          "--name",
+          "defaults-app",
+          "--holder",
+          "Jane Doe",
+        ]),
+      });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      const projectDir = resolve(workDir, "defaults-app");
+      expect(existsSync(join(projectDir, "components.json"))).toBe(false);
+      for (const file of [
+        "CODE_OF_CONDUCT.md",
+        "CONTRIBUTING.md",
+        "SECURITY.md",
+        "ARCHITECTURE.md",
+        ".editorconfig",
+      ]) {
+        expect(existsSync(join(projectDir, file)), file).toBe(true);
+      }
+    },
+  );
+
+  itNode24("--yes fails early when --name is missing", async () => {
+    await run({ verbose: false, cli: parseArgs(["--yes"]) });
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(errorMock).toHaveBeenCalledWith(
+      "Non-interactive mode (--yes) requires --name <project>.",
+    );
+    expect(textMock).not.toHaveBeenCalled();
+    expect(execMock).not.toHaveBeenCalled();
+  });
+
+  itNode24(
+    "--yes fails early when --holder is missing for a non-None license",
+    async () => {
+      await run({
+        verbose: false,
+        cli: parseArgs(["--yes", "--name", "no-holder"]),
+      });
+
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(errorMock).toHaveBeenCalledWith(
+        "Non-interactive mode (--yes) requires --holder <name> when --license is MIT.",
+      );
+      expect(execMock).not.toHaveBeenCalled();
+    },
+  );
+
+  itNode24(
+    "--yes allows omitting --holder when --license is None",
+    async () => {
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+      await run({
+        verbose: false,
+        cli: parseArgs(["--yes", "--name", "none-app", "--license", "None"]),
+      });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      const projectDir = resolve(workDir, "none-app");
+      const pkg = JSON.parse(
+        await readFile(join(projectDir, "package.json"), "utf8"),
+      ) as Record<string, unknown>;
+      expect("license" in pkg).toBe(false);
+      expect("author" in pkg).toBe(false);
+      expect(existsSync(join(projectDir, "LICENSE"))).toBe(false);
+    },
+  );
+
+  itNode24("--no-open skips the open prompts in interactive mode", async () => {
+    setupScenario({
+      answers: ["no-open-app", "", "Jane Doe"],
+      selectAnswers: ["vite", "MIT"],
+      confirmAnswers: [true, true],
+    });
+    execMock.mockImplementation((command, args, options) =>
+      baseExec(command, args, options),
+    );
+
+    await run({ verbose: false, cli: parseArgs(["--no-open"]) });
+
+    expect(exitSpy).not.toHaveBeenCalled();
+    expect(confirmMock).not.toHaveBeenCalled();
+    expect(
+      calledCommands().some(([command]) => OPEN_COMMANDS.has(command)),
+    ).toBe(false);
+  });
+
+  itNode24(
+    "individual flags skip only their prompts in interactive mode",
+    async () => {
+      setupScenario({
+        answers: ["", "Jane Doe"],
+        selectAnswers: ["MIT"],
+        confirmAnswers: [false, false],
+      });
+      execMock.mockImplementation((command, args, options) =>
+        baseExec(command, args, options),
+      );
+
+      await run({
+        verbose: false,
+        cli: parseArgs([
+          "--framework",
+          "vite",
+          "--name",
+          "partial-app",
+          "--extras",
+          "none",
+          "--base-docs",
+          "contributing",
+          "--license",
+          "MIT",
+        ]),
+      });
+
+      expect(exitSpy).not.toHaveBeenCalled();
+      // Prompts skipped: framework, name, extras, base-docs, license.
+      // Only GitHub URL (empty) and holder were prompted via text;
+      // select/multiselect were never called.
+      expect(selectMock).not.toHaveBeenCalled();
+      expect(multiselectMock).not.toHaveBeenCalled();
+      expect(textMock).toHaveBeenCalledTimes(2);
+      const projectDir = resolve(workDir, "partial-app");
+      expect(existsSync(join(projectDir, "CONTRIBUTING.md"))).toBe(true);
+      expect(existsSync(join(projectDir, "CODE_OF_CONDUCT.md"))).toBe(false);
     },
   );
 });

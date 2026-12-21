@@ -1,5 +1,6 @@
 import { intro, log, tasks } from "@clack/prompts";
-import { selectedExtraLabels } from "../config/extras.js";
+import { DEFAULT_BASE_DOCS } from "../config/base-docs.js";
+import { NO_EXTRAS, selectedExtraLabels } from "../config/extras.js";
 import { licenseDisplayName } from "../config/license.js";
 import { getFramework } from "../frameworks/index.js";
 import {
@@ -36,6 +37,7 @@ import { createCommit } from "../git/commit.js";
 import { initRepository } from "../git/init.js";
 import { push, remoteHasDivergentCommits } from "../git/push.js";
 import { addRemote, lsRemote } from "../git/remote.js";
+import { promptBaseDocs } from "../prompts/base-docs.js";
 import { promptExtras } from "../prompts/extras.js";
 import { promptFramework } from "../prompts/framework.js";
 import { promptGitHubUrl } from "../prompts/github.js";
@@ -52,6 +54,8 @@ import {
   resolvePath,
 } from "../utils/filesystem.js";
 import { satisfiesNodeVersion } from "../utils/validation.js";
+import type { CliArgs } from "./args.js";
+import { parseFlagInputs } from "./options.js";
 import { showFarewell, showInfo, showSummary, showWarning } from "./output.js";
 
 const MINIMUM_NODE_MAJOR = 24;
@@ -63,7 +67,12 @@ export const REMOTE_CONFLICT_MESSAGE = [
   "Review the repository and run the process again.",
 ].join("\n");
 
-export class PreflightError extends Error {}
+export class PreflightError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "PreflightError";
+  }
+}
 
 /**
  * Decides whether the generated directory must be removed after a failure.
@@ -89,17 +98,19 @@ async function requireCommand(
   command: string,
   instructions: string,
   verbose: boolean,
-): Promise<string> {
+): Promise<void> {
   try {
-    const result = await exec(command, ["--version"], { verbose });
-    return result.stdout;
+    await exec(command, ["--version"], { verbose });
   } catch (error) {
     if (error instanceof ExecError && error.spawnError) {
       throw new PreflightError(
         `${command} is not installed or not available in PATH.\n${instructions}`,
+        { cause: error },
       );
     }
-    throw new PreflightError(`Could not run "${command} --version".`);
+    throw new PreflightError(`Could not run "${command} --version".`, {
+      cause: error,
+    });
   }
 }
 
@@ -160,16 +171,18 @@ async function checkRemoteAccess(
 ): Promise<void> {
   try {
     await lsRemote(githubUrl, verbose);
-  } catch {
+  } catch (error) {
     throw new PreflightError(
       `Could not access repository ${githubUrl}.\n` +
         "Check the URL, your internet connection and your Git credentials (https or ssh).",
+      { cause: error },
     );
   }
 }
 
 export interface RunOptions {
   verbose?: boolean;
+  cli?: CliArgs;
 }
 
 interface RunTask {
@@ -179,6 +192,7 @@ interface RunTask {
 
 export async function run(options: RunOptions = {}): Promise<void> {
   const verbose = options.verbose ?? false;
+  const nonInteractive = options.cli?.yes ?? false;
   intro("Raulmoracode Create");
 
   let projectName = "";
@@ -187,17 +201,33 @@ export async function run(options: RunOptions = {}): Promise<void> {
   let failedStep: string | null = null;
 
   try {
+    const flags = parseFlagInputs(options.cli);
     await preflightChecks(verbose);
 
-    const frameworkId = await promptFramework();
-    projectName = await promptProjectName();
-    const githubUrl = await promptGitHubUrl();
-    const { selection: extras, notes } = await promptExtras();
-    for (const note of notes) {
+    const frameworkId =
+      flags.framework ?? (nonInteractive ? "vite" : await promptFramework());
+    projectName =
+      flags.projectName ?? (nonInteractive ? "" : await promptProjectName());
+    const githubUrl =
+      flags.githubUrl ?? (nonInteractive ? "" : await promptGitHubUrl());
+    const extrasResult =
+      flags.extras ??
+      (nonInteractive
+        ? { selection: NO_EXTRAS, notes: [] }
+        : await promptExtras());
+    for (const note of extrasResult.notes) {
       showInfo(note);
     }
-    const license = await promptLicense();
-    const holder = license === "none" ? null : await promptLicenseHolder();
+    const extras = extrasResult.selection;
+    const baseDocs =
+      flags.baseDocs ??
+      (nonInteractive ? DEFAULT_BASE_DOCS : await promptBaseDocs());
+    const license =
+      flags.license ?? (nonInteractive ? "MIT" : await promptLicense());
+    const holder =
+      license === "none"
+        ? null
+        : (flags.holder ?? (nonInteractive ? "" : await promptLicenseHolder()));
 
     const { projectDir, reusedEmptyDir } = await checkDestination(projectName);
     cleanupDir = projectDir;
@@ -236,13 +266,16 @@ export async function run(options: RunOptions = {}): Promise<void> {
           message("Configuring Git hooks");
           await configureGitHooks(projectDir);
           message("Writing editor and environment config");
-          await configureEditorconfig(projectDir);
+          if (baseDocs.editorconfig) {
+            await configureEditorconfig(projectDir);
+          }
           await configureEnvExample(projectDir, frameworkId);
           message("Writing documentation");
           await configureDocs(projectDir, {
             projectName,
             githubUrl,
             frameworkLabel: framework.label,
+            baseDocs,
           });
           message("Writing CHANGELOG");
           await configureChangelog(projectDir);
@@ -349,8 +382,12 @@ export async function run(options: RunOptions = {}): Promise<void> {
       extras: selectedExtraLabels(extras),
     });
 
-    const openVscode = await promptOpenInVscode();
-    const openOpencode = await promptOpenInOpencode();
+    let openVscode = false;
+    let openOpencode = false;
+    if (!options.cli?.noOpen && !nonInteractive) {
+      openVscode = await promptOpenInVscode();
+      openOpencode = await promptOpenInOpencode();
+    }
     if (openVscode) {
       const warning = await openInVsCode(projectDir, verbose);
       if (warning) {
