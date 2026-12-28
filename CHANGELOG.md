@@ -7,7 +7,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
-Nothing pending yet.
+### Fixed
+
+- **Generated Playwright `webServer` runs the local framework binary directly**:
+  `playwright.config.ts` now uses
+  `./node_modules/.bin/vite --port ${port}` for Vite and
+  `./node_modules/.bin/next dev --port ${port}` for Next.js instead of
+  `pnpm dev`, so Playwright's teardown under pnpm 12.6.0 no longer leaves an
+  orphaned dev server or hangs the generated CI `pnpm e2e` step.
 
 ## [2.0.0] - 2026-12-21
 

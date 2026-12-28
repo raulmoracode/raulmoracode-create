@@ -124,7 +124,7 @@ Always included:
 - **Tailwind CSS v4:** CSS-first setup (`@tailwindcss/vite` for Vite, `@tailwindcss/postcss` + `postcss.config.mjs` for Next.js) with a `@theme inline` block mapping the shadcn design tokens.
 - **Biome:** `biome.json` with formatting, linting and organize imports; ESLint/Oxlint leftovers removed.
 - **Vitest + Testing Library + jsdom:** `vitest.config.ts` with the `@` alias, `src/test/smoke.test.tsx`, `test: "vitest"`.
-- **Playwright:** `playwright.config.ts` (Chromium project, `webServer: pnpm dev`, per-framework port), `e2e/smoke.e2e.ts`, `e2e: "playwright test"`.
+- **Playwright:** `playwright.config.ts` (Chromium project, `webServer` starts the local framework dev binary directly — `./node_modules/.bin/vite --port <port>` for Vite, `./node_modules/.bin/next dev --port <port>` for Next.js — with the per-framework port), `e2e/smoke.e2e.ts`, `e2e: "playwright test"`.
 - **Husky + Commitlint:** executable `.husky/pre-commit` (`pnpm check` and `pnpm test`), `.husky/commit-msg` (`pnpm exec commitlint --edit "$1"`), `commitlint.config.ts` extending `@commitlint/config-conventional`, and `prepare: "husky"` added after dependencies are installed.
 - **OpenCode:** `.opencode/opencode.json` pointing at the `@raulmoracode` skills catalog (`https://raulmoracode.github.io/raulmoracode-skills/`). `.gitignore` keeps `.opencode/` and `.env.example` trackable while ignoring `.env` and `.env.*`.
 - **`pnpm-workspace.yaml`:** `minimumReleaseAge: 10080` plus sorted `minimumReleaseAgeExclude` entries collected from `pnpm list --depth Infinity --json` after installation (plus `@raulmoracode/*` when the registry extra is selected).

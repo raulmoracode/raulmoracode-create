@@ -436,10 +436,15 @@ prompt (prompts/*.ts, Clack + utils/validation.ts)
   `test` script is `vitest` (watch); E2E runs `pnpm exec vitest run` with
   `CI=true`.
 - **Playwright:** `playwright.config.ts` uses Chromium, `testDir: "./e2e"`,
-  `testMatch: "**/*.e2e.ts"`, `webServer: "pnpm dev"`, and the framework port
-  (`5173` Vite, `3000` Next). `e2e/smoke.e2e.ts` asserts the starter's `hello`
-  text. Local `pnpm e2e` needs `pnpm exec playwright install`; the generated CI
-  runs `pnpm exec playwright install --with-deps chromium`.
+  `testMatch: "**/*.e2e.ts"`, a `webServer` that starts the local framework dev
+  binary directly (`./node_modules/.bin/vite --port ${port}` for Vite,
+  `./node_modules/.bin/next dev --port ${port}` for Next.js), and the framework
+  port (`5173` Vite, `3000` Next). The direct binary is required because pnpm
+  12.6.0 wraps the dev server in a separate process group, so Playwright's
+  teardown killed only the pnpm wrapper, left an orphaned dev server, and hung
+  `pnpm e2e` in CI. `e2e/smoke.e2e.ts` asserts the starter's `hello` text.
+  Local `pnpm e2e` needs `pnpm exec playwright install`; the generated CI runs
+  `pnpm exec playwright install --with-deps chromium`.
 - **Generated docs:** `agentsNotice()` is a short template notice only, no
   skills section and no full guide. `SECURITY.md`, `CODE_OF_CONDUCT.md`,
   `CONTRIBUTING.md`, `ARCHITECTURE.md` and `AGENTS.md` are minimal English

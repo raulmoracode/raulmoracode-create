@@ -445,6 +445,17 @@ async function verifyProject(
     CI: "true",
   });
   await runCommand("pnpm", ["build"], projectDir);
+  const playwrightConfigFile = await readFile(
+    join(projectDir, "playwright.config.ts"),
+    "utf8",
+  );
+  const portExpr = ["$", "{port}"].join("");
+  expect(playwrightConfigFile).toContain(
+    framework === "next"
+      ? `command: \`./node_modules/.bin/next dev --port ${portExpr}\`,`
+      : `command: \`./node_modules/.bin/vite --port ${portExpr}\`,`,
+  );
+  expect(playwrightConfigFile).not.toContain('command: "pnpm dev"');
   const playwrightList = await runCommand(
     "pnpm",
     ["exec", "playwright", "test", "--list"],
