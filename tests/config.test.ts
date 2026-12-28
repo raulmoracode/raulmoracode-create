@@ -185,25 +185,32 @@ describe("playwright templates", () => {
     expect(playwrightPort("next")).toBe(3000);
   });
 
-  it("configures chromium against pnpm dev for vite", () => {
+  it("configures chromium against the local vite binary", () => {
     const config = playwrightConfig("vite");
     expect(config).toContain("const port = 5173;");
     expect(config).toContain('testDir: "./e2e",');
     expect(config).toContain('testMatch: "**/*.e2e.ts",');
     expect(config).toContain('name: "chromium",');
     expect(config).toContain('use: { ...devices["Desktop Chrome"] },');
-    expect(config).toContain('command: "pnpm dev",');
     const portExpr = ["$", "{port}"].join("");
+    expect(config).toContain(
+      `    command: \`./node_modules/.bin/vite --port ${portExpr}\`,`,
+    );
+    expect(config).not.toContain('command: "pnpm dev"');
     expect(config).toContain(`url: \`http://localhost:${portExpr}\`,`);
     expect(config).toContain(`baseURL: \`http://localhost:${portExpr}\`,`);
     expectSingleTrailingNewline(config);
   });
 
-  it("configures port 3000 for next", () => {
+  it("configures port 3000 for next with the local next binary", () => {
     const config = playwrightConfig("next");
     expect(config).toContain("const port = 3000;");
     expect(config).toContain('testDir: "./e2e",');
-    expect(config).toContain('command: "pnpm dev",');
+    const portExpr = ["$", "{port}"].join("");
+    expect(config).toContain(
+      `    command: \`./node_modules/.bin/next dev --port ${portExpr}\`,`,
+    );
+    expect(config).not.toContain('command: "pnpm dev"');
   });
 
   it("playwrightSmokeSpec imports @playwright/test", () => {

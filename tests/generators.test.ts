@@ -331,6 +331,13 @@ describe("configurePlaywright", () => {
       expect(config).toContain(
         id === "vite" ? "const port = 5173;" : "const port = 3000;",
       );
+      const portExpr = ["$", "{port}"].join("");
+      expect(config).toContain(
+        id === "vite"
+          ? `command: \`./node_modules/.bin/vite --port ${portExpr}\`,`
+          : `command: \`./node_modules/.bin/next dev --port ${portExpr}\`,`,
+      );
+      expect(config).not.toContain('command: "pnpm dev"');
       expect(
         await readTextFile(joinPath(projectDir, "e2e", "smoke.e2e.ts")),
       ).toBe(playwrightSmokeSpec());

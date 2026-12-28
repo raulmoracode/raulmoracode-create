@@ -1,7 +1,7 @@
 import type { Framework } from "../utils/validation.js";
 
 /**
- * The dev server port each framework's `pnpm dev` listens on. Playwright's
+ * The dev server port each framework's dev script listens on. Playwright's
  * `webServer` waits for this URL before running the tests.
  */
 export function playwrightPort(frameworkId: Framework): number {
@@ -10,6 +10,10 @@ export function playwrightPort(frameworkId: Framework): number {
 
 export function playwrightConfig(frameworkId: Framework): string {
   const port = playwrightPort(frameworkId);
+  const devCommand =
+    frameworkId === "next"
+      ? "./node_modules/.bin/next dev"
+      : "./node_modules/.bin/vite";
   return [
     'import { defineConfig, devices } from "@playwright/test";',
     "",
@@ -34,7 +38,7 @@ export function playwrightConfig(frameworkId: Framework): string {
     "    },",
     "  ],",
     "  webServer: {",
-    '    command: "pnpm dev",',
+    `    command: \`${devCommand} --port \${port}\`,`,
     `    url: \`http://localhost:\${port}\`,`,
     "    reuseExistingServer: !process.env.CI,",
     "  },",
